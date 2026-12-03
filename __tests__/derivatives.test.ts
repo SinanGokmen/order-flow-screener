@@ -159,12 +159,13 @@ describe("derivatives adapter payloads", () => {
     expect(derivs[0]).toMatchObject({ markPrice: 50010, indexPrice: 50000, fundingRate: 0.0001, nextFundingTime: 1700006400000 });
   });
 
-  it("parses Binance partial depth from the public route", () => {
+  it("buffers Binance diff depth until the book has a snapshot", () => {
     const adapter = new BinanceFuturesAdapter("BTCUSDT");
     const books: unknown[] = [];
     adapter.on("orderbook", (b) => books.push(b));
-    feed(adapter, { e: "depthUpdate", s: "BTCUSDT", b: [["49999", "1.2"]], a: [["50001", "0.8"]] });
-    expect(books).toHaveLength(1);
+    feed(adapter, { e: "depthUpdate", s: "BTCUSDT", U: 10, u: 12, pu: 9, b: [["49999", "1.2"]], a: [["50001", "0.8"]] });
+    // No snapshot yet: a diff alone is not a book (full sync is covered in binanceDepth.test.ts).
+    expect(books).toHaveLength(0);
   });
 
   it("parses Bybit tickers deltas and allLiquidation", () => {
