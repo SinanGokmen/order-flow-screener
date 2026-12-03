@@ -38,7 +38,7 @@ describe("multi-timeframe panes", () => {
   it("share one adapter, build candles on their own interval, and survive each other's teardown", () => {
     const panes = (["1m", "5m"] as const).map((tf) => {
       const store = createTerminalStore();
-      const manager = new MarketDataManager(store);
+      const manager = new MarketDataManager(store, { history: false });
       manager.subscribe("binance-futures", "BTCUSDT", "perpetual", tf, 10, 3, ["binance-futures"]);
       return { store, manager };
     });

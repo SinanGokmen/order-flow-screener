@@ -12,15 +12,17 @@ const HOSTS = {
 /** Allowlisted public endpoints and the host that serves each. */
 const PATHS: Record<string, keyof typeof HOSTS> = {
   "fapi/v1/klines": "futures",
+  "fapi/v1/aggTrades": "futures",
   "fapi/v1/openInterest": "futures",
   "fapi/v1/depth": "futures",
   "fapi/v1/fundingInfo": "futures",
   "fapi/v1/time": "futures",
   "futures/data/openInterestHist": "futures",
   "api/v3/klines": "spot",
+  "api/v3/aggTrades": "spot",
 };
 
-const PARAMS = new Set(["symbol", "interval", "period", "limit", "startTime", "endTime"]);
+const PARAMS = new Set(["symbol", "interval", "period", "limit", "startTime", "endTime", "fromId"]);
 const SYMBOL = /^[A-Z0-9]{2,30}$/;
 const INTERVAL = /^[0-9]{1,2}[smhdwM]$/;
 const INTEGER = /^[0-9]{1,15}$/;

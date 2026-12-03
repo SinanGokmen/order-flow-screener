@@ -1179,6 +1179,23 @@ function drawCandleColumn(
     }
   }
 
+  // History from klines has no per-price levels: draw it as a regular candle
+  // across the column, slightly muted so the footprint columns stand out.
+  if (candle.historical && Number.isFinite(candle.high) && Number.isFinite(candle.low)) {
+    const color = candle.close >= candle.open ? p.buy : p.sell;
+    const cx = Math.round(x + colW / 2) + 0.5;
+    const bodyW = Math.max(2, Math.min(colW * 0.55, 28));
+    const yHigh = priceY(candle.high) + rowH / 2;
+    const yLow = priceY(candle.low) + rowH / 2;
+    const yOpen = priceY(candle.open) + rowH / 2;
+    const yClose = priceY(candle.close) + rowH / 2;
+    ctx.fillStyle = withAlpha(color, 0.6);
+    ctx.fillRect(cx - 0.5, yHigh, 1, Math.max(1, yLow - yHigh));
+    ctx.fillStyle = withAlpha(color, 0.75);
+    ctx.fillRect(cx - bodyW / 2, Math.min(yOpen, yClose), bodyW, Math.max(2, Math.abs(yClose - yOpen)));
+    return;
+  }
+
   // OHLC strip
   if (ind.ohlcStrip && Number.isFinite(candle.high) && Number.isFinite(candle.low)) {
     const color = candle.close >= candle.open ? p.buy : p.sell;

@@ -39,7 +39,7 @@ describe("big trades", () => {
 
   it("captures prints ≥ 5× the average after warm-up, and logs the tape for export", () => {
     const store = createTerminalStore();
-    const manager = new MarketDataManager(store);
+    const manager = new MarketDataManager(store, { history: false });
     manager.subscribe("bybit-futures", "BTCUSDT", "perpetual", "1m", 10, 3, ["bybit-futures"]);
     const bybit = fakes.get("bybit-futures")!;
     for (let i = 0; i < 60; i++) bybit.emit("trade", trade(i, 50_000));
@@ -66,7 +66,7 @@ describe("recording and replay", () => {
   it("records the live stream and replays it into an identical footprint", async () => {
     const storage = new MemoryRecordingStorage();
     const liveStore = createTerminalStore();
-    const live = new MarketDataManager(liveStore);
+    const live = new MarketDataManager(liveStore, { history: false });
     live.subscribe("bybit-futures", "BTCUSDT", "perpetual", "1m", 10, 3, ["bybit-futures"]);
     const bybit = fakes.get("bybit-futures")!;
 
@@ -100,7 +100,7 @@ describe("recording and replay", () => {
 
     // Replay into a fresh store at 20× on a manual clock.
     const replayStore = createTerminalStore();
-    const replay = new MarketDataManager(replayStore);
+    const replay = new MarketDataManager(replayStore, { history: false });
     let wall = 0;
     const queue: (() => void)[] = [];
     const replayStatuses: ReplayStatus[] = [];
@@ -161,7 +161,7 @@ describe("recording and replay", () => {
   it("closes the recording when the market selection changes", async () => {
     const storage = new MemoryRecordingStorage();
     const store = createTerminalStore();
-    const manager = new MarketDataManager(store);
+    const manager = new MarketDataManager(store, { history: false });
     manager.subscribe("bybit-futures", "BTCUSDT", "perpetual", "1m", 10, 3, ["bybit-futures"]);
     const ended: string[] = [];
     const recorder = new SessionRecorder({

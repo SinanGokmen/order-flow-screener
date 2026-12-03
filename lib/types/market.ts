@@ -170,6 +170,8 @@ export interface FootprintCandle {
   vwap?: number; // session VWAP at the latest trade in this candle
   vwapStd?: number; // volume-weighted σ of session prices at that point
   venueVolumes: Partial<Record<Venue, number>>;
+  /** Loaded from kline history: OHLC, volume, delta and CVD, but no per-price levels. */
+  historical?: boolean;
 }
 
 // ----------------------------------------------------------
