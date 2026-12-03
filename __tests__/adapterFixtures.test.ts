@@ -27,7 +27,7 @@ function expectTrade(adapter: BaseExchangeAdapter, payload: unknown): void {
 }
 
 describe("exchange adapter payload fixtures", () => {
-  it("normalizes Binance futures aggregate trades and depth", () => {
+  it("normalizes Binance futures aggregate trades", () => {
     const adapter = new BinanceFuturesAdapter("BTCUSDT");
     expectTrade(adapter, {
       e: "aggTrade",
@@ -38,14 +38,6 @@ describe("exchange adapter payload fixtures", () => {
       T: 1700000000000,
       m: false,
     });
-    const books: unknown[] = [];
-    adapter.on("orderbook", (book) => books.push(book));
-    feed(adapter, {
-      lastUpdateId: 42,
-      bids: [["49999", "1.2"]],
-      asks: [["50001", "0.8"]],
-    });
-    expect(books).toHaveLength(1);
   });
 
   it("normalizes Binance spot trades", () => {

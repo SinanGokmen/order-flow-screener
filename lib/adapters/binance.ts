@@ -2,20 +2,28 @@
 // BINANCE ADAPTERS (Siebly `binance`)
 //
 // USD-M futures: aggTrade, markPrice@1s and forceOrder live on Binance's
-// /market route and partial depth on /public; the SDK's "usdm" key routes
-// each topic to the right one. Open interest, the deep book snapshot for the
-// heatmap and the funding interval come from REST.
+// /market route and the diff depth stream on /public; the SDK's "usdm" key
+// routes each topic to the right one. The full-depth local book is the diff
+// stream applied on top of a REST snapshot (see binanceDepthSync.ts). Open
+// interest, the book snapshot and the funding interval come from REST through
+// the app's /api/binance relay.
 // ============================================================
 
 import type { WebsocketClient } from "binance";
 import { num } from "./base";
 import { emitBook } from "./book";
+import { BinanceDepthSync, type DepthDiffEvent, type DepthSnapshot } from "./binanceDepthSync";
+import { fetchBinance } from "./binanceRest";
 import { quietLogger, SieblyAdapter, type AckResult, type SieblyEventNames } from "./siebly";
 import type { Venue } from "@/lib/types/market";
 
-const REST = "https://fapi.binance.com";
 const OI_POLL_MS = 5_000;
-const DEEP_BOOK_POLL_MS = 5_000;
+/** Depth of the REST snapshot the diff stream is applied to. */
+const SNAPSHOT_LIMIT = 1000;
+/** Let the stream buffer a few events before asking for the snapshot. */
+const SNAPSHOT_DELAY_MS = 250;
+/** Back-off after a failed snapshot or a gap loop. */
+const SNAPSHOT_RETRY_MS = 1_000;
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- Binance payloads are flat, loosely typed objects */
 type BinanceMessage = Record<string, any>;
@@ -74,11 +82,12 @@ export class BinanceSpotAdapter extends BinanceAdapter {
 export class BinanceFuturesAdapter extends BinanceAdapter {
   readonly venue: Venue = "binance-futures";
   protected readonly wsKey = "usdm";
-  protected get depthTopic(): string { return `${this.symbol.toLowerCase()}@depth20@100ms`; }
+  /** Diff depth: every level change, applied to a REST snapshot. */
+  protected get depthTopic(): string { return `${this.symbol.toLowerCase()}@depth@100ms`; }
   private oiTimer: ReturnType<typeof setInterval> | null = null;
-  private deepTimer: ReturnType<typeof setInterval> | null = null;
-  private deepBids = new Map<number, number>();
-  private deepAsks = new Map<number, number>();
+  private snapshotTimer: ReturnType<typeof setTimeout> | null = null;
+  private snapshotInFlight = false;
+  private readonly depth = new BinanceDepthSync();
   private fundingIntervalHours: number | undefined;
   private active = false;
 
@@ -91,7 +100,6 @@ export class BinanceFuturesAdapter extends BinanceAdapter {
     this.active = true;
     super.connect();
     this.startOpenInterestPolling();
-    this.startDeepBookPolling();
     void this.loadFundingInterval();
   }
 
@@ -99,16 +107,85 @@ export class BinanceFuturesAdapter extends BinanceAdapter {
     this.active = false;
     if (this.oiTimer) clearInterval(this.oiTimer);
     this.oiTimer = null;
-    if (this.deepTimer) clearInterval(this.deepTimer);
-    this.deepTimer = null;
+    this.clearSnapshotTimer();
     super.disconnect();
+  }
+
+  /** A reconnect or resubscribe drops the book; the next diff event starts a new sync. */
+  protected onBookReset(): void {
+    this.depth.reset();
+    this.clearSnapshotTimer();
+  }
+
+  private clearSnapshotTimer(): void {
+    if (this.snapshotTimer) clearTimeout(this.snapshotTimer);
+    this.snapshotTimer = null;
+  }
+
+  private scheduleSnapshot(delayMs: number): void {
+    if (this.snapshotTimer || this.snapshotInFlight || !this.active) return;
+    this.snapshotTimer = setTimeout(() => {
+      this.snapshotTimer = null;
+      void this.loadSnapshot();
+    }, delayMs);
+  }
+
+  private async loadSnapshot(): Promise<void> {
+    if (this.snapshotInFlight || !this.active || typeof fetch === "undefined") return;
+    this.snapshotInFlight = true;
+    try {
+      const response = await fetchBinance("fapi/v1/depth", { symbol: this.symbol, limit: SNAPSHOT_LIMIT });
+      if (!response.ok) throw new Error(`depth snapshot HTTP ${response.status}`);
+      const snapshot = (await response.json()) as DepthSnapshot;
+      if (!this.active || typeof snapshot?.lastUpdateId !== "number") throw new Error("invalid depth snapshot");
+      const result = this.depth.onSnapshot(snapshot);
+      if (result === "synced") {
+        this.awaitingSnapshot = false;
+        this.emitDepth();
+      } else {
+        // Snapshot older than the stream, or a broken buffer: try again.
+        this.scheduleSnapshotAfterGap();
+      }
+    } catch (error) {
+      if (this.active) {
+        this.reportError(`${this.venue}: ${error instanceof Error ? error.message : String(error)}`, "book-snapshot");
+        this.snapshotInFlight = false;
+        this.scheduleSnapshot(SNAPSHOT_RETRY_MS);
+        return;
+      }
+    } finally {
+      this.snapshotInFlight = false;
+    }
+  }
+
+  private scheduleSnapshotAfterGap(): void {
+    this.awaitingSnapshot = true;
+    this.scheduleSnapshot(SNAPSHOT_RETRY_MS);
+  }
+
+  private onDepthEvent(msg: BinanceMessage): void {
+    const event: DepthDiffEvent = { U: msg.U, u: msg.u, pu: msg.pu, b: msg.b ?? [], a: msg.a ?? [], E: msg.E, T: msg.T };
+    const result = this.depth.onEvent(event);
+    if (result === "applied") this.emitDepth();
+    else if (result === "buffered") this.scheduleSnapshot(SNAPSHOT_DELAY_MS);
+    else if (result === "gap") {
+      // A missed update: the book is wrong from here on. Rebuild it.
+      this.setStatus("stale");
+      this.scheduleSnapshotAfterGap();
+      this.depth.onEvent(event); // buffer the event that revealed the gap
+    }
+  }
+
+  private emitDepth(): void {
+    if (!this.depth.synced) return;
+    emitBook(this, this.depth.bids, this.depth.asks, (b) => this.emitOrderBook(b), this.depth.exchangeTime);
   }
 
   private startOpenInterestPolling(): void {
     if (this.oiTimer || typeof fetch === "undefined") return;
     const poll = async () => {
       try {
-        const response = await fetch(`${REST}/fapi/v1/openInterest?symbol=${encodeURIComponent(this.symbol)}`);
+        const response = await fetchBinance("fapi/v1/openInterest", { symbol: this.symbol });
         if (!response.ok) return;
         const body = (await response.json()) as { openInterest?: string; time?: number };
         if (this.active) this.emitDerivatives({ openInterest: num(body.openInterest), timestamp: body.time });
@@ -118,45 +195,17 @@ export class BinanceFuturesAdapter extends BinanceAdapter {
     this.oiTimer = setInterval(poll, OI_POLL_MS);
   }
 
-  /** The partial-depth stream stops at 20 levels; a REST snapshot gives the heatmap 1000. */
-  private startDeepBookPolling(): void {
-    if (this.deepTimer || typeof fetch === "undefined") return;
-    const poll = async () => {
-      try {
-        const response = await fetch(`${REST}/fapi/v1/depth?symbol=${encodeURIComponent(this.symbol)}&limit=1000`);
-        if (!response.ok) return;
-        const body = (await response.json()) as { bids?: [string, string][]; asks?: [string, string][] };
-        const toMap = (levels: [string, string][] = []) => new Map(levels.map(([p, q]) => [Number(p), Number(q)] as [number, number]).filter(([p, q]) => p > 0 && q > 0));
-        if (!this.active) return;
-        this.deepBids = toMap(body.bids);
-        this.deepAsks = toMap(body.asks);
-      } catch { /* next poll retries */ }
-    };
-    void poll();
-    this.deepTimer = setInterval(poll, DEEP_BOOK_POLL_MS);
-  }
-
-  /** Live top-20 inside its own range, the REST snapshot beyond it. */
+  /** The whole local book: the diff stream keeps every level, not just the top 20. */
   depthSides(): { bids: ReadonlyMap<number, number>; asks: ReadonlyMap<number, number> } | null {
-    if (!this.bids.size && !this.asks.size) return null;
-    const merge = (live: Map<number, number>, deep: Map<number, number>, side: "bid" | "ask") => {
-      if (!live.size) return deep;
-      const prices = [...live.keys()];
-      const edge = side === "bid" ? Math.min(...prices) : Math.max(...prices);
-      const out = new Map(live);
-      for (const [price, size] of deep) {
-        if (side === "bid" ? price < edge : price > edge) out.set(price, size);
-      }
-      return out;
-    };
-    return { bids: merge(this.bids, this.deepBids, "bid"), asks: merge(this.asks, this.deepAsks, "ask") };
+    if (!this.depth.synced || (!this.depth.bids.size && !this.depth.asks.size)) return null;
+    return { bids: this.depth.bids, asks: this.depth.asks };
   }
 
   /** Most symbols fund every 8h; some use 4h or 1h, listed in fundingInfo. */
   private async loadFundingInterval(): Promise<void> {
     if (typeof fetch === "undefined") return;
     try {
-      const response = await fetch(`${REST}/fapi/v1/fundingInfo`);
+      const response = await fetchBinance("fapi/v1/fundingInfo");
       if (!response.ok) return;
       const list = (await response.json()) as Array<{ symbol: string; fundingIntervalHours?: number }>;
       this.fundingIntervalHours = list.find((item) => item.symbol === this.symbol)?.fundingIntervalHours ?? 8;
@@ -170,8 +219,8 @@ export class BinanceFuturesAdapter extends BinanceAdapter {
     if (msg.e === "aggTrade") {
       const price = parseFloat(msg.p), qty = parseFloat(msg.q);
       this.emitTrade({ id: `bf-${msg.a}`, venue: this.venue, symbol: msg.s, timestamp: msg.T, localTimestamp: Date.now(), price, quantity: qty, quoteVolume: price * qty, side: msg.m ? "sell" : "buy", marketType: "perpetual", sequence: msg.a });
-    } else if (msg.e === "depthUpdate" || (msg.lastUpdateId && msg.bids && msg.asks)) {
-      this.applyDepth(msg);
+    } else if (msg.e === "depthUpdate") {
+      this.onDepthEvent(msg);
     } else if (msg.e === "markPriceUpdate") {
       this.emitDerivatives({
         markPrice: num(msg.p),
@@ -185,9 +234,9 @@ export class BinanceFuturesAdapter extends BinanceAdapter {
       const o = msg.o;
       const price = num(o.ap) || num(o.p) || 0;
       const quantity = num(o.z) || num(o.q) || 0;
-      // A forced SELL closes a long position.
-      this.emitLiquidation({ id: `bfl-${o.s}-${o.T}-${o.S}`, symbol: o.s, timestamp: o.T, price, quantity, side: o.S === "SELL" ? "long" : "short" });
+      // A forced SELL closes a long position. Two liquidations can share a
+      // millisecond, so the id also carries price and quantity.
+      this.emitLiquidation({ id: `bfl-${o.s}-${o.T}-${o.S}-${o.ap ?? o.p}-${o.z ?? o.q}`, symbol: o.s, timestamp: o.T, price, quantity, side: o.S === "SELL" ? "long" : "short" });
     }
   }
 }
-

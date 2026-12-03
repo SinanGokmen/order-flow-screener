@@ -8,6 +8,7 @@
 
 import { venueSupports, venuesForSelection } from "@/lib/adapters/capabilities";
 import { acquireAdapter, releaseAdapter } from "@/lib/session/adapterPool";
+import { LatencyTracker } from "@/lib/engine/latency";
 import { aggregateBooks, computeBandObi } from "@/lib/aggregation/marketAggregation";
 import type { BaseExchangeAdapter } from "@/lib/adapters/base";
 import {
@@ -121,6 +122,8 @@ export class MarketDataManager {
   private liveBar: FlowBar | null = null;
   private sessionCvd = 0;
   private session: SessionStats | null = null;
+  private readonly latency = new LatencyTracker();
+  private lastLatencyCopy = 0;
 
   private paused = false;
   private flushTimer: ReturnType<typeof setTimeout> | null = null;
@@ -421,6 +424,7 @@ export class MarketDataManager {
     this.liveBar = null;
     this.sessionCvd = 0;
     this.session = null;
+    this.latency.reset();
     this.store.getState().resetMarketData();
   }
 
@@ -431,6 +435,7 @@ export class MarketDataManager {
   private onTrade(trade: NormalizedTrade): void {
     if (this.paused && !this.replaying) return;
     if (!Number.isFinite(trade.price) || trade.price <= 0) return;
+    if (!this.replaying) this.latency.record("trade", trade.venue, trade.timestamp, trade.localTimestamp);
     this.recorder?.trade(trade, this.clock());
     const store = this.store.getState();
     this.lastPrice = trade.price;
@@ -597,6 +602,8 @@ export class MarketDataManager {
 
   private onOrderBook(book: NormalizedOrderBook): void {
     if (this.paused && !this.replaying) return;
+    // Books without an exchange time carry the receive time in both fields.
+    if (!this.replaying && book.timestamp !== book.localTimestamp) this.latency.record("book", book.venue, book.timestamp, book.localTimestamp);
     this.recorder?.book(book, this.clock());
 
     this.books.set(book.venue, book);
@@ -721,6 +728,10 @@ export class MarketDataManager {
       venueBuckets: this.venueDirty && this.currentSelectedVenues.length > 1 && this.lastVenueCopy + 1000 <= this.clock()
         ? ((this.lastVenueCopy = this.clock()), this.venueTracker.snapshot())
         : null,
+      // Percentiles are cheap but not free: once a second is plenty.
+      latency: !this.replaying && this.lastLatencyCopy + 1000 <= Date.now()
+        ? ((this.lastLatencyCopy = Date.now()), this.latency.summary())
+        : undefined,
     };
     store.applyMarketDataBatch(batch);
     this.pendingTrades = [];

@@ -10,12 +10,12 @@ export function MarketSessionProvider({ children }: { children: ReactNode }) {
   const [session] = useState(() => new MarketSession());
 
   useEffect(() => {
+    // The feed keeps running while the tab is hidden: pausing it left gaps in
+    // CVD, the footprint and the heatmap, and silenced alerts for anyone who
+    // keeps the terminal in a background tab. Canvases already skip painting
+    // while hidden (canvasScheduler), so the cost is the data work alone.
     const onVisibilityChange = () => {
-      // A hidden tab normally pauses the feed; recording, replay and browser
-      // notifications need it to keep running.
-      if (document.hidden) {
-        if (!session.keepAliveWhenHidden()) session.pause();
-      } else session.resume();
+      if (!document.hidden) session.resume();
     };
     document.addEventListener("visibilitychange", onVisibilityChange);
     return () => {

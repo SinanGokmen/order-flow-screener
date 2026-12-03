@@ -32,7 +32,9 @@ export function emitBook(
   adapter: BaseExchangeAdapter & { venue: Venue; symbol: string },
   bidsMap: Map<number, number>,
   asksMap: Map<number, number>,
-  emitFn: (book: NormalizedOrderBook) => void
+  emitFn: (book: NormalizedOrderBook) => void,
+  /** Exchange time of the update (ms). Without it the book's latency cannot be measured. */
+  exchangeTimestamp?: number
 ) {
   const bids: OrderBookLevel[] = [...bidsMap.entries()]
     .sort((a, b) => b[0] - a[0])
@@ -42,5 +44,6 @@ export function emitBook(
     .sort((a, b) => a[0] - b[0])
     .slice(0, BOOK_DEPTH)
     .map(([price, size]) => ({ price, size, venue: adapter.venue }));
-  emitFn({ venue: adapter.venue, symbol: adapter.symbol, timestamp: Date.now(), localTimestamp: Date.now(), bids, asks });
+  const now = Date.now();
+  emitFn({ venue: adapter.venue, symbol: adapter.symbol, timestamp: exchangeTimestamp && exchangeTimestamp > 0 ? exchangeTimestamp : now, localTimestamp: now, bids, asks });
 }

@@ -1,5 +1,4 @@
 import type { Metadata, Viewport } from "next";
-import Script from "next/script";
 import { SITE } from "@/lib/site";
 import "react-grid-layout/css/styles.css";
 import "react-resizable/css/styles.css";
@@ -78,19 +77,6 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       </head>
       <body className="min-h-full flex flex-col">
         {children}
-        {/* Google Analytics 4 — uses next/script to avoid SSR script warning */}
-        <Script
-          src="https://www.googletagmanager.com/gtag/js?id=G-RECLTGYHCC"
-          strategy="afterInteractive"
-        />
-        <Script id="ga4-init" strategy="afterInteractive">
-          {`
-            window.dataLayer = window.dataLayer || [];
-            function gtag(){dataLayer.push(arguments);}
-            gtag('js', new Date());
-            gtag('config', 'G-RECLTGYHCC');
-          `}
-        </Script>
       </body>
     </html>
   );
