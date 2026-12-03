@@ -30,6 +30,7 @@ import type { MicroEvent } from "@/lib/engine/microstructure";
 import type { VenueBucket } from "@/lib/engine/venues";
 import type { RecordingStatus, ReplayStatus } from "@/lib/recording/types";
 import { RingBuffer } from "@/lib/session/RingBuffer";
+import type { LatencySummary } from "@/lib/engine/latency";
 import { isForexVenue } from "@/lib/config/venues";
 
 export type OrderBookMode = "single" | "aggregated" | "compact";
@@ -65,6 +66,8 @@ export interface MarketDataState {
   flowBars: FlowBar[]; // completed 1-second bars
   liveBar: FlowBar | null; // bar still being built
   session: SessionStats | null;
+  /** Per-venue exchange → receive latency (trades and books). */
+  latency: LatencySummary | null;
   connections: Record<string, VenueConnection>;
   ticker: MarketTicker | null;
   liquidations: NormalizedLiquidation[]; // oldest first
@@ -130,6 +133,8 @@ export interface MarketDataBatch {
   depthVersion: number; // 0 = unchanged
   microEvents: MicroEvent[];
   venueBuckets: Partial<Record<Venue, VenueBucket[]>> | null;
+  /** Latest latency summary; omitted when unchanged. */
+  latency?: LatencySummary | null;
 }
 
 export const MAX_FLOW_BARS = 7200; // two hours of 1-second bars
@@ -165,6 +170,7 @@ const INITIAL_MARKET: MarketDataState = {
   flowBars: [],
   liveBar: null,
   session: null,
+  latency: null,
   connections: {},
   ticker: null,
   liquidations: [],
@@ -303,6 +309,7 @@ export const createTerminalStore = () => {
               ? [...s.microEvents, ...batch.microEvents].slice(-MAX_MICRO_EVENTS)
               : s.microEvents,
             venueBuckets: batch.venueBuckets ?? s.venueBuckets,
+            latency: batch.latency ?? s.latency,
             connections: batch.connections.length
               ? {
                   ...s.connections,
