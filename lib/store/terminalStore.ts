@@ -145,7 +145,8 @@ export interface MarketDataBatch {
 }
 
 export const MAX_FLOW_BARS = 7200; // two hours of 1-second bars
-const MAX_CANDLES = 500;
+/** Kline history is light (no levels), so a deep scroll-back fits. */
+export const MAX_CANDLES = 5000;
 const MAX_OBI_POINTS = 600;
 export const MAX_LIQUIDATIONS = 5000;
 export const MAX_OI_POINTS = 7200; // two hours of 1-second samples
@@ -279,7 +280,9 @@ export const createTerminalStore = () => {
         set((s) => {
           const first = s.candles[0]?.openTime ?? s.currentCandle?.openTime ?? Infinity;
           const older = history.filter((c) => c.openTime < first);
-          return { candles: [...older, ...s.candles].slice(-MAX_CANDLES) };
+          if (!older.length) return {};
+          // Keep the newest candles if the cap is reached.
+          return { candles: [...older.slice(-Math.max(0, MAX_CANDLES - s.candles.length)), ...s.candles] };
         }),
 
       upgradeCandles: (rebuilt) =>

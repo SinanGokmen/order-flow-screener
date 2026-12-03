@@ -43,9 +43,10 @@ export function historyVenue(marketType: MarketType): Venue {
   return marketType === "spot" ? "binance-spot" : "binance-futures";
 }
 
-export async function fetchKlines(symbol: string, marketType: MarketType, timeframe: Timeframe, limit: number, signal?: AbortSignal): Promise<HistoryKline[]> {
+/** Up to `limit` klines ending at `endTime` (default: now), oldest first. */
+export async function fetchKlines(symbol: string, marketType: MarketType, timeframe: Timeframe, limit: number, endTime?: number, signal?: AbortSignal): Promise<HistoryKline[]> {
   const path = marketType === "spot" ? "api/v3/klines" : "fapi/v1/klines";
-  const response = await fetchBinance(path, { symbol, interval: timeframe, limit }, { signal });
+  const response = await fetchBinance(path, { symbol, interval: timeframe, limit, endTime }, { signal });
   if (!response.ok) throw new Error(`klines HTTP ${response.status}`);
   const rows = (await response.json()) as unknown[][];
   return rows.map((k) => ({
