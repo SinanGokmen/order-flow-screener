@@ -101,6 +101,8 @@ export interface TerminalActions {
   finalizeCandle: (candle: FootprintCandle) => void;
   /** Put loaded history in front of whatever candles the session has. */
   seedCandles: (candles: FootprintCandle[]) => void;
+  /** Swap kline history candles for footprints rebuilt from trades (same open time). */
+  upgradeCandles: (candles: FootprintCandle[]) => void;
   /** Replace the last finalized candle (a late print from a slower venue amended it). */
   amendLastCandle: (candle: FootprintCandle) => void;
   updateConnection: (conn: VenueConnection) => void;
@@ -278,6 +280,20 @@ export const createTerminalStore = () => {
           const first = s.candles[0]?.openTime ?? s.currentCandle?.openTime ?? Infinity;
           const older = history.filter((c) => c.openTime < first);
           return { candles: [...older, ...s.candles].slice(-MAX_CANDLES) };
+        }),
+
+      upgradeCandles: (rebuilt) =>
+        set((s) => {
+          const byOpen = new Map(rebuilt.map((c) => [c.openTime, c]));
+          let changed = false;
+          const candles = s.candles.map((old) => {
+            const fresh = old.historical ? byOpen.get(old.openTime) : undefined;
+            if (!fresh) return old;
+            changed = true;
+            // Keep the CVD chain: the kline's delta and the rebuilt one both count taker buys.
+            return { ...fresh, complete: true, vwap: old.vwap, cumulativeDelta: old.cumulativeDelta - old.delta + fresh.delta };
+          });
+          return changed ? { candles } : {};
         }),
 
       amendLastCandle: (candle) =>
