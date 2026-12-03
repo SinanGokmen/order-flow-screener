@@ -262,7 +262,8 @@ export default function TopBar() {
       </div>
 
       <div className="topbar-group">
-        <Segmented accent value={timeframe} onChange={setTimeframe} options={TIMEFRAMES} ariaLabel="Candle interval" />
+        {/* In the multi-timeframe view each pane picks its own interval. */}
+        {view !== "multi" && <Segmented accent value={timeframe} onChange={setTimeframe} options={TIMEFRAMES} ariaLabel="Candle interval" />}
       </div>
       </fieldset>
 
@@ -275,6 +276,7 @@ export default function TopBar() {
           ariaLabel="View"
           options={[
             { value: "terminal", label: <span className="view-switch-label"><Icon.Footprint /><span className="hide-compact">Terminal</span></span>, title: "Footprint, book, tape and studies" },
+            { value: "multi", label: <span className="view-switch-label"><Icon.Grid /><span className="hide-compact">Multi TF</span></span>, title: "Up to four footprint charts of this instrument on different intervals" },
             { value: "surfaces", label: <span className="view-switch-label"><Icon.Box /><span className="hide-compact">3D Surfaces</span></span>, title: "Liquidity, liquidation, funding and OI surfaces in 3D" },
           ]}
         />

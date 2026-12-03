@@ -1,11 +1,30 @@
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
 import { applyTheme, type Theme } from "@/lib/theme";
-import type { HeatmapSettings, PanelVisibility, ToolProfile } from "@/lib/types/market";
+import type { HeatmapSettings, PanelVisibility, Timeframe, ToolProfile } from "@/lib/types/market";
 import type { SurfaceKind } from "@/lib/engine/surfaces";
 
 /** The terminal workspace, or the full-window 3D surfaces view. */
-export type AppView = "terminal" | "surfaces";
+export type AppView = "terminal" | "multi" | "surfaces";
+
+/** Pane arrangements for the multi-timeframe view. */
+export const MULTI_LAYOUTS = {
+  "2x2": { panes: 4, label: "2×2", title: "Four charts in a 2 × 2 grid" },
+  "1x4": { panes: 4, label: "1×4", title: "Four charts side by side" },
+  "2x1": { panes: 2, label: "2", title: "Two charts side by side" },
+} as const;
+export type MultiLayout = keyof typeof MULTI_LAYOUTS;
+const DEFAULT_MULTI_TIMEFRAMES: Timeframe[] = ["1m", "5m", "15m", "1h"];
+const TIMEFRAME_VALUES: readonly Timeframe[] = ["1m", "5m", "15m", "30m", "1h", "4h"];
+
+/** Saved pane intervals, or null when missing or malformed. */
+export function validTimeframes(value: unknown): Timeframe[] | null {
+  if (!Array.isArray(value) || value.length === 0) return null;
+  const out = value.slice(0, 4).map((tf) => (TIMEFRAME_VALUES.includes(tf as Timeframe) ? (tf as Timeframe) : null));
+  if (out.some((tf) => tf === null)) return null;
+  while (out.length < 4) out.push(DEFAULT_MULTI_TIMEFRAMES[out.length]);
+  return out as Timeframe[];
+}
 
 // Workspace presets. Each profile is a starting layout; panels stay
 // individually toggleable from the Panels menu.
@@ -99,6 +118,11 @@ interface UIStore {
   /** The studies dock under the chart starts folded into a single bar. */
   studiesCollapsed: boolean;
   view: AppView;
+  /** Candle interval of each multi-view pane, in pane order. */
+  multiTimeframes: Timeframe[];
+  multiLayout: MultiLayout;
+  setMultiTimeframe: (pane: number, timeframe: Timeframe) => void;
+  setMultiLayout: (layout: MultiLayout) => void;
   surface: SurfaceKind;
   cvdView: CvdView;
   liquidationView: LiquidationView;
@@ -127,6 +151,16 @@ export const useUIStore = create<UIStore>()(
       indicators: DEFAULT_INDICATORS,
       studiesCollapsed: true,
       view: "terminal",
+      multiTimeframes: DEFAULT_MULTI_TIMEFRAMES,
+      multiLayout: "2x2",
+      setMultiTimeframe: (pane, timeframe) =>
+        set((state) => {
+          const next = [...state.multiTimeframes];
+          while (next.length <= pane) next.push(DEFAULT_MULTI_TIMEFRAMES[next.length] ?? "5m");
+          next[pane] = timeframe;
+          return { multiTimeframes: next };
+        }),
+      setMultiLayout: (multiLayout) => set({ multiLayout }),
       surface: "liquidity",
       cvdView: "market",
       liquidationView: "timeline",
@@ -173,6 +207,8 @@ export const useUIStore = create<UIStore>()(
         indicators: state.indicators,
         studiesCollapsed: state.studiesCollapsed,
         view: state.view,
+        multiTimeframes: state.multiTimeframes,
+        multiLayout: state.multiLayout,
         surface: state.surface,
         cvdView: state.cvdView,
         liquidationView: state.liquidationView,
@@ -197,6 +233,9 @@ export const useUIStore = create<UIStore>()(
           heatmap: { ...current.heatmap, ...(saved.heatmap ?? {}) },
           cvdView: saved.cvdView === "spotPerp" ? "spotPerp" : "market",
           liquidationView: saved.liquidationView === "heatmap" ? "heatmap" : "timeline",
+          multiTimeframes: validTimeframes(saved.multiTimeframes) ?? current.multiTimeframes,
+          multiLayout: saved.multiLayout && saved.multiLayout in MULTI_LAYOUTS ? saved.multiLayout : current.multiLayout,
+          view: saved.view === "surfaces" || saved.view === "multi" ? saved.view : "terminal",
         };
       },
     }

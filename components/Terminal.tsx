@@ -11,6 +11,7 @@ import { useUIStore } from "@/lib/store/uiStore";
 import { useLayoutStore } from "@/lib/store/layoutStore";
 import GridWorkspace from "@/components/GridWorkspace";
 import SurfacesView from "@/components/SurfacesView";
+import MultiChartView from "@/components/MultiChartView";
 import { applyTheme } from "@/lib/theme";
 import TopBar from "@/components/TopBar";
 import MarketStatsBar from "@/components/MarketStatsBar";
@@ -107,6 +108,8 @@ function SessionTerminal() {
 
       {view === "surfaces" ? (
         <SurfacesView />
+      ) : view === "multi" ? (
+        <MultiChartView />
       ) : layoutMode === "grid" ? (
         <GridWorkspace />
       ) : (
