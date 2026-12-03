@@ -9,7 +9,7 @@
 // that happened inside them.
 // ============================================================
 
-import { stackedRuns } from "@/lib/engine/imbalance";
+import { stackedRuns, type ImbalanceMode } from "@/lib/engine/imbalance";
 import type { MicroEvent } from "@/lib/engine/microstructure";
 import type { BigTrade, FootprintCandle, NormalizedLiquidation } from "@/lib/types/market";
 
@@ -109,6 +109,9 @@ export interface ConfluenceInput {
   obi: number | null;
   imbalanceRatio: number;
   stackedLevels: number;
+  /** Imbalance rule and the footprint row size it needs (diagonal). */
+  imbalanceMode?: ImbalanceMode;
+  tickSize?: number;
   /** Liquidation notional (quote) that counts. */
   liquidationNotional: number;
 }
@@ -154,7 +157,7 @@ export function scoreCandle(input: ConfluenceInput, settings: ConfluenceSettings
   const inside = (t: number) => t >= from && t < to;
 
   // Stacked imbalances (strongest run per side).
-  const runs = stackedRuns(c, input.imbalanceRatio, input.stackedLevels);
+  const runs = stackedRuns(c, input.imbalanceRatio, input.stackedLevels, input.imbalanceMode ?? "horizontal", input.tickSize ?? 0);
   const buyRuns = runs.filter((r) => r.dir === "buy");
   const sellRuns = runs.filter((r) => r.dir === "sell");
   if (buyRuns.length > sellRuns.length) add("stacked", 1, `${buyRuns.length} buy stack${buyRuns.length > 1 ? "s" : ""}`);

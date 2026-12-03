@@ -3,6 +3,7 @@ import { persist, createJSONStorage } from "zustand/middleware";
 import { applyTheme, type Theme } from "@/lib/theme";
 import type { HeatmapSettings, PanelVisibility, Timeframe, ToolProfile } from "@/lib/types/market";
 import type { SurfaceKind } from "@/lib/engine/surfaces";
+import type { ImbalanceMode } from "@/lib/engine/imbalance";
 
 /** The terminal workspace, or the full-window 3D surfaces view. */
 export type AppView = "terminal" | "multi" | "surfaces";
@@ -64,6 +65,7 @@ export interface IndicatorSettings {
   pocColor: string | null;
   imbalances: boolean;
   imbalanceRatio: number; // 2 | 2.5 | 3 | 4
+  imbalanceMode: ImbalanceMode;
   stackedImbalances: boolean;
   stackedLevels: number; // 2..5
   candlePoc: boolean;
@@ -91,6 +93,7 @@ export const DEFAULT_INDICATORS: IndicatorSettings = {
   pocColor: null,
   imbalances: true,
   imbalanceRatio: 3,
+  imbalanceMode: "diagonal",
   stackedImbalances: true,
   stackedLevels: 3,
   candlePoc: true,

@@ -59,6 +59,8 @@ export function useConfluenceAlerts(enabled = true) {
           obi: s.obiHistory.length ? s.currentOBI : null,
           imbalanceRatio: ind.imbalanceRatio,
           stackedLevels: ind.stackedLevels,
+          imbalanceMode: ind.imbalanceMode,
+          tickSize: s.tickSize,
           liquidationNotional: settings.liquidationNotional,
         },
         cfg

@@ -92,7 +92,7 @@ export function useAlerts() {
         sessionTrades: s.session.trades,
         averagePrint: s.session.trades ? s.session.volume / s.session.trades : 0,
         volumeZ,
-        stacked: candle ? { candleOpen: candle.openTime, runs: stackedRuns(candle, ind.imbalanceRatio, ind.stackedLevels) } : null,
+        stacked: candle ? { candleOpen: candle.openTime, runs: stackedRuns(candle, ind.imbalanceRatio, ind.stackedLevels, ind.imbalanceMode, s.tickSize) } : null,
         divergence: cvdDivergence(bars, s.tickSize),
         newTrades: newTrades(s),
         newLiquidations: newLiquidations(s),

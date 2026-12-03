@@ -95,6 +95,18 @@ export default function IndicatorsMenu() {
 
         <MenuSection title="Footprint">
           {toggle("imbalances", "Imbalance highlights", "Bold bid/ask when one side dominates")}
+          <Row label="Imbalance compare">
+            <Segmented
+              size="xs"
+              value={ind.imbalanceMode}
+              onChange={(v) => set("imbalanceMode", v)}
+              options={[
+                { value: "diagonal", label: "Diagonal", title: "Ask vs the bid one tick below, bid vs the ask one tick above (pro footprint convention)" },
+                { value: "horizontal", label: "Same level", title: "Ask vs bid at the same price" },
+              ]}
+              ariaLabel="Imbalance comparison"
+            />
+          </Row>
           <Row label="Imbalance ratio">
             <Segmented
               size="xs"

@@ -10,7 +10,7 @@ import { Button, Panel, Segmented } from "@/components/ui/Primitives";
 import { showTooltip, hideTooltip } from "./GlobalTooltip";
 import IndicatorsMenu from "./IndicatorsMenu";
 import { ARRIVAL_SLACK_MS } from "@/lib/engine/derivatives";
-import { imbalanceOf, stackedRuns } from "@/lib/engine/imbalance";
+import { levelImbalance, stackedRuns } from "@/lib/engine/imbalance";
 import { DEPTH_CAPACITY } from "@/lib/engine/depthHistory";
 import { LiquidityHeatmapRenderer } from "@/lib/render/liquidityHeatmap";
 import { drawVenueBadge, onVenueLogosReady, preloadVenueLogos, selectBadged } from "@/lib/render/venueBadges";
@@ -289,11 +289,11 @@ export default function FootprintChart() {
         const x = colX(ci);
         if (x > plotR) break;
         if (x + colW < plotL || candle.tradeCount === 0) continue;
-        drawCandleColumn(ctx, candle, x, colW, rowH, priceY, plotT, plotB, mode, showText, showHeatmap || showLiquidity, p, ind, pocColor);
+        drawCandleColumn(ctx, candle, x, colW, rowH, priceY, plotT, plotB, mode, showText, showHeatmap || showLiquidity, p, ind, pocColor, tick);
 
         // Stacked imbalances — vertical bars at the column edge.
         if (ind.stackedImbalances) {
-          for (const stack of stackedRuns(candle, ind.imbalanceRatio, ind.stackedLevels)) {
+          for (const stack of stackedRuns(candle, ind.imbalanceRatio, ind.stackedLevels, ind.imbalanceMode, tick)) {
             const yTop = priceY(stack.end);
             const yBot = priceY(stack.start) + rowH;
             ctx.fillStyle = stack.dir === "buy" ? p.buy : p.sell;
@@ -938,7 +938,7 @@ export default function FootprintChart() {
               return resting === null ? [] : [`Resting (book, latest in candle): ${formatCompact(resting, 3)}`];
             })()
           : []),
-        `Imbalance: ${(() => { const dir = imbalanceOf(level, ind.imbalanceRatio); return dir ? `${dir} ≥ ${ind.imbalanceRatio}×` : "none"; })()}`,
+        `Imbalance (${ind.imbalanceMode}): ${(() => { const dir = levelImbalance(candle, level, ind.imbalanceRatio, ind.imbalanceMode, layout.tick); return dir ? `${dir} ≥ ${ind.imbalanceRatio}×` : "none"; })()}`,
       ].join("\n"),
       e
     );
@@ -1116,7 +1116,8 @@ function drawCandleColumn(
   heatmapOn: boolean,
   p: Palette,
   ind: IndicatorSettings,
-  pocColor: string
+  pocColor: string,
+  tickSize: number
 ) {
   const cellX = x + STRIP_W + 3;
   const cellW = colW - STRIP_W - 8;
@@ -1147,7 +1148,7 @@ function drawCandleColumn(
       cell(ctx, cellX, y, cellW, h);
     }
 
-    const imb = ind.imbalances ? imbalanceOf(level, ind.imbalanceRatio) : null;
+    const imb = ind.imbalances ? levelImbalance(candle, level, ind.imbalanceRatio, ind.imbalanceMode, tickSize) : null;
     if (showText) {
       const ty = y + rowH / 2 + 0.5;
       if (mode === "bidask") {
