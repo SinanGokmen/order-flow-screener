@@ -239,6 +239,10 @@ export class MarketDataManager {
       adapter.on("derivatives", derivativesListener);
       this.adapters.set(selectedVenue, adapter);
       this.listeners.set(selectedVenue, { tradeListener, bookListener, statusListener, liquidationListener, derivativesListener });
+      // A pooled adapter may already be live (another pane or view opened it):
+      // start from its current state instead of waiting for the next change.
+      const current = typeof adapter.connection === "function" ? adapter.connection() : null;
+      if (current) statusListener(current);
     }
 
     this.surfaces.setVenues(venues);

@@ -3,6 +3,7 @@
 import React, { useEffect, useLayoutEffect } from "react";
 import { useMarketData } from "@/hooks/useMarketData";
 import { useAlerts } from "@/hooks/useAlerts";
+import { useConfluenceAlerts } from "@/hooks/useConfluenceAlerts";
 import { useAlertStore } from "@/lib/store/alertStore";
 import AlertToasts from "@/components/AlertToasts";
 import ReplayBar from "@/components/ReplayBar";
@@ -11,6 +12,7 @@ import { useUIStore } from "@/lib/store/uiStore";
 import { useLayoutStore } from "@/lib/store/layoutStore";
 import GridWorkspace from "@/components/GridWorkspace";
 import SurfacesView from "@/components/SurfacesView";
+import MultiChartView from "@/components/MultiChartView";
 import { applyTheme } from "@/lib/theme";
 import TopBar from "@/components/TopBar";
 import MarketStatsBar from "@/components/MarketStatsBar";
@@ -81,6 +83,8 @@ function SessionTerminal() {
 
   const layoutMode = useLayoutStore((s) => s.mode);
   const view = useUIStore((s) => s.view);
+  // In the multi-timeframe view each pane confirms on its own interval instead.
+  useConfluenceAlerts(view !== "multi");
 
   useLayoutEffect(() => {
     applyTheme(theme);
@@ -107,6 +111,8 @@ function SessionTerminal() {
 
       {view === "surfaces" ? (
         <SurfacesView />
+      ) : view === "multi" ? (
+        <MultiChartView />
       ) : layoutMode === "grid" ? (
         <GridWorkspace />
       ) : (

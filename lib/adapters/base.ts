@@ -122,15 +122,19 @@ export abstract class BaseExchangeAdapter extends EventEmitter {
 
   protected setStatus(s: VenueConnection["status"]): void {
     this.status = s;
-    const conn: VenueConnection = {
+    this.emit("status", this.connection());
+  }
+
+  /** Current connection state, for a session that joins a pooled adapter late. */
+  connection(): VenueConnection {
+    return {
       venue: this.venue,
-      status: s,
+      status: this.status,
       lastHeartbeat: this.lastHeartbeat,
       reconnectAttempts: this.reconnectAttempts,
       error: this.errorMessage,
       stateFlag: this.stateFlag,
     };
-    this.emit("status", conn);
   }
 
   protected reportError(message: string, stateFlag?: string): void {

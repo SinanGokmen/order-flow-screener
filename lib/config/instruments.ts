@@ -1,5 +1,6 @@
 // Instrument catalog: crypto coins (from measured venue activity), precious
-// metals traded as USDT perpetuals, and helpers for logos and venue coverage.
+// metals and crude oil traded as USDT perpetuals, and helpers for logos and
+// venue coverage.
 
 import type { MarketType, Venue } from "@/lib/types/market";
 import { COIN_LISTINGS } from "./coinListings";
@@ -9,7 +10,7 @@ export interface CryptoAsset {
   name: string;
   color: string; // brand colour, used for the monogram fallback
   logo: boolean; // /coins/<base>.svg is bundled
-  kind: "coin" | "metal";
+  kind: "coin" | "metal" | "energy";
   perp: readonly Venue[]; // venues with an active BASEUSDT perpetual
   spot: readonly Venue[]; // venues with an active BASEUSDT spot market
 }
@@ -50,8 +51,21 @@ export const METALS: CryptoAsset[] = [
   { base: "XAG", name: "Silver", color: "#9AA3AD", logo: false, kind: "metal", perp: METAL_VENUES, spot: [] },
 ];
 
+// Crude oil as USDT perpetuals tracking the WTI (CL) and Brent (BZ) futures.
+// Verified live on every venue below (Binance CLUSDT/BZUSDT, Bybit CLUSDT/
+// BZUSDT, OKX CL-/BZ-USDT-SWAP with ctVal 0.1/0.01 loaded at connect, Bitget
+// CLUSDT/BZUSDT). This is the perpetuals' own order flow, not NYMEX/ICE.
+const ENERGY_VENUES: readonly Venue[] = ["binance-futures", "bybit-futures", "okx-futures", "bitget-futures"];
+export const ENERGY: CryptoAsset[] = [
+  { base: "CL", name: "WTI Crude Oil", color: "#3B3B3B", logo: false, kind: "energy", perp: ENERGY_VENUES, spot: [] },
+  { base: "BZ", name: "Brent Crude Oil", color: "#5A4632", logo: false, kind: "energy", perp: ENERGY_VENUES, spot: [] },
+];
+
+/** Metals and energy: the non-crypto perpetuals. */
+export const COMMODITIES: CryptoAsset[] = [...METALS, ...ENERGY];
+
 export const CRYPTO_ASSETS: CryptoAsset[] = COINS;
-export const ALL_ASSETS: CryptoAsset[] = [...METALS, ...COINS];
+export const ALL_ASSETS: CryptoAsset[] = [...COMMODITIES, ...COINS];
 
 /** Every USDT symbol the app can show (coins and metals). */
 export const CRYPTO_SYMBOLS = ALL_ASSETS.map((asset) => `${asset.base}USDT`);
@@ -72,6 +86,20 @@ export function assetFor(symbol: string): CryptoAsset | undefined {
 export function isMetal(symbol: string): boolean {
   return assetFor(symbol)?.kind === "metal";
 }
+
+/** Metals and oil: perpetuals on a non-crypto underlying. */
+export function isCommodity(symbol: string): boolean {
+  const kind = assetFor(symbol)?.kind;
+  return kind === "metal" || kind === "energy";
+}
+
+/** Extra search words for commodities (common broker spellings). */
+export const COMMODITY_KEYWORDS: Record<string, string> = {
+  XAU: "GOLD XAUUSD XAUSD",
+  XAG: "SILVER XAGUSD XAGSD",
+  CL: "OIL CRUDE WTI USOIL WTIUSD CLUSD",
+  BZ: "OIL CRUDE BRENT UKOIL BRENTUSD BZUSD",
+};
 
 /** Venues with live data for this symbol and market type. */
 export function venuesWithData(symbol: string, marketType: MarketType): readonly Venue[] {

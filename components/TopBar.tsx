@@ -7,7 +7,7 @@ import type { PanelVisibility, Timeframe, ToolProfile, Venue, VenueSelection } f
 import { FOREX_SYMBOLS } from "@/lib/config/venues";
 import { THEME_OPTIONS, type Theme } from "@/lib/theme";
 import { venueForMarket, venuesForSelection, venueSupports } from "@/lib/adapters/capabilities";
-import { ALL_ASSETS, METALS, venuesWithData } from "@/lib/config/instruments";
+import { ALL_ASSETS, COMMODITIES, COMMODITY_KEYWORDS, venuesWithData } from "@/lib/config/instruments";
 import { FOREX_GROUPS } from "@/lib/config/venues";
 import { AssetLogo, VenueLogo } from "@/components/AssetLogo";
 import { Picker, type PickerOption } from "@/components/ui/Picker";
@@ -100,12 +100,12 @@ export default function TopBar() {
     const venues = venuesWithData(value, kind).length;
     return {
       value,
-      label: asset.kind === "metal" ? `${asset.base}/USDT` : value,
+      label: asset.kind === "coin" ? value : `${asset.base}/USDT`,
       sub: asset.name,
-      // Common spellings: "BTCUSD", and for metals "XAUUSD" / "XAUSD".
-      keywords: `${asset.base} ${asset.name} ${asset.base}USD${asset.kind === "metal" ? ` ${asset.base}SD` : ""}`,
+      // Common spellings: "BTCUSD", and for commodities "XAUUSD", "USOIL", "BRENT"...
+      keywords: `${asset.base} ${asset.name} ${asset.base}USD ${COMMODITY_KEYWORDS[asset.base] ?? ""}`,
       icon: <AssetLogo symbol={value} size={22} />,
-      group: asset.kind === "metal" ? "Metals" : "Crypto",
+      group: asset.kind === "metal" ? "Metals" : asset.kind === "energy" ? "Energy" : "Crypto",
       trailing: `${venues} venue${venues === 1 ? "" : "s"}`,
     };
   };
@@ -118,14 +118,14 @@ export default function TopBar() {
           icon: <AssetLogo symbol={pair} size={22} />,
           group: `FX ${FOREX_GROUPS[pair] === "Majors" ? "majors" : "crosses & exotics"}`,
         })),
-        ...METALS.map((metal) => ({
-          value: `${METAL_PREFIX}${metal.base}USDT`,
-          label: `${metal.base}/USD`,
-          sub: `${metal.name} · perpetual order flow`,
-          keywords: `${metal.base} ${metal.name} ${metal.base}USD ${metal.base}USDT ${metal.base}SD`,
-          icon: <AssetLogo symbol={`${metal.base}USDT`} size={22} />,
-          group: "Metals",
-          trailing: `${metal.perp.length} venues`,
+        ...COMMODITIES.map((asset) => ({
+          value: `${METAL_PREFIX}${asset.base}USDT`,
+          label: `${asset.base}/USD`,
+          sub: `${asset.name} · perpetual order flow`,
+          keywords: `${asset.base} ${asset.name} ${asset.base}USD ${asset.base}USDT ${COMMODITY_KEYWORDS[asset.base] ?? ""}`,
+          icon: <AssetLogo symbol={`${asset.base}USDT`} size={22} />,
+          group: asset.kind === "energy" ? "Energy" : "Metals",
+          trailing: `${asset.perp.length} venues`,
         })),
       ]
     : ALL_ASSETS.filter((asset) => venuesWithData(`${asset.base}USDT`, marketType).length > 0).map((asset) =>
@@ -262,7 +262,8 @@ export default function TopBar() {
       </div>
 
       <div className="topbar-group">
-        <Segmented accent value={timeframe} onChange={setTimeframe} options={TIMEFRAMES} ariaLabel="Candle interval" />
+        {/* In the multi-timeframe view each pane picks its own interval. */}
+        {view !== "multi" && <Segmented accent value={timeframe} onChange={setTimeframe} options={TIMEFRAMES} ariaLabel="Candle interval" />}
       </div>
       </fieldset>
 
@@ -275,6 +276,7 @@ export default function TopBar() {
           ariaLabel="View"
           options={[
             { value: "terminal", label: <span className="view-switch-label"><Icon.Footprint /><span className="hide-compact">Terminal</span></span>, title: "Footprint, book, tape and studies" },
+            { value: "multi", label: <span className="view-switch-label"><Icon.Grid /><span className="hide-compact">Multi TF</span></span>, title: "Up to four footprint charts of this instrument on different intervals" },
             { value: "surfaces", label: <span className="view-switch-label"><Icon.Box /><span className="hide-compact">3D Surfaces</span></span>, title: "Liquidity, liquidation, funding and OI surfaces in 3D" },
           ]}
         />
