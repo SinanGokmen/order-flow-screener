@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { venuesWithData } from "@/lib/config/instruments";
 import { attachOpenInterest, parseLevelKlines, type LevelBar } from "@/lib/engine/liquidationLevels";
+import { fetchBinance } from "@/lib/adapters/binanceRest";
 
 export const LIQUIDATION_WINDOWS = [
   { value: "12h", label: "12h", period: "5m", periodMs: 5 * 60_000, bars: 144 },
@@ -20,15 +21,12 @@ export interface LiquidationHistory {
   fetchedAt: number;
 }
 
-const FAPI = "https://fapi.binance.com";
-
 async function fetchHistory(symbol: string, win: (typeof LIQUIDATION_WINDOWS)[number], signal: AbortSignal): Promise<LevelBar[]> {
-  const s = encodeURIComponent(symbol);
   // One extra bar so the first column already has an open interest change.
   const limit = win.bars + 1;
   const [klines, oi] = await Promise.all([
-    fetch(`${FAPI}/fapi/v1/klines?symbol=${s}&interval=${win.period}&limit=${limit}`, { signal }),
-    fetch(`${FAPI}/futures/data/openInterestHist?symbol=${s}&period=${win.period}&limit=${Math.min(500, limit)}`, { signal }),
+    fetchBinance("fapi/v1/klines", { symbol, interval: win.period, limit }, { signal }),
+    fetchBinance("futures/data/openInterestHist", { symbol, period: win.period, limit: Math.min(500, limit) }, { signal }),
   ]);
   if (!klines.ok) throw new Error(`Kline request failed (${klines.status})`);
   if (!oi.ok) throw new Error(`Open interest request failed (${oi.status})`);

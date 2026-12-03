@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useSessionStore } from "@/lib/session/SessionContext";
 import { useUIStore } from "@/lib/store/uiStore";
 import { useNow } from "./useNow";
+import { fetchBinance } from "@/lib/adapters/binanceRest";
 import { DAY_MS, dayLevels, nakedPocs, parseBinanceKlines, utcDay, type DayLevels, type Kline } from "@/lib/engine/priorSessions";
 
 const DAYS_BACK = 7;
@@ -15,12 +16,12 @@ const BAR_MS = 5 * 60_000;
  * instrument in the catalog for both perpetuals and spot.
  */
 async function fetchKlines(symbol: string, marketType: "perpetual" | "spot", from: number, to: number, signal: AbortSignal): Promise<Kline[]> {
-  const base = marketType === "perpetual" ? "https://fapi.binance.com/fapi/v1/klines" : "https://api.binance.com/api/v3/klines";
+  const path = marketType === "perpetual" ? "fapi/v1/klines" : "api/v3/klines";
   const limit = marketType === "perpetual" ? 1500 : 1000;
   const out: Kline[] = [];
   for (let start = from; start < to; start += limit * BAR_MS) {
-    const url = `${base}?symbol=${encodeURIComponent(symbol)}&interval=${INTERVAL}&startTime=${start}&endTime=${Math.min(to, start + limit * BAR_MS) - 1}&limit=${limit}`;
-    const response = await fetch(url, { signal });
+    const params = { symbol, interval: INTERVAL, startTime: start, endTime: Math.min(to, start + limit * BAR_MS) - 1, limit };
+    const response = await fetchBinance(path, params, { signal });
     if (!response.ok) throw new Error(`Kline request failed (${response.status})`);
     out.push(...parseBinanceKlines((await response.json()) as unknown[][]));
   }
