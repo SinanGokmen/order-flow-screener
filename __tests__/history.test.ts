@@ -22,7 +22,7 @@ import { clearHistoryCache, fetchAggTrades } from "@/lib/history/binanceHistory"
 const MIN = 60_000;
 const T0 = Date.UTC(2026, 11, 3, 16, 0, 0);
 const NOW = T0 + 20 * MIN + 30_000; // 16:20:30
-const BACKFILL_FROM = T0 + 5 * MIN; // 5-minute boundary 15 minutes back
+const BACKFILL_FROM = T0 + 10 * MIN; // 5-minute boundary 10 minutes back
 
 /** Klines: one per minute from 14:00 up to the live 16:20 candle, 100 BTC each, 60 bought. */
 function klineRows(): unknown[][] {
@@ -65,47 +65,52 @@ describe("history backfill", () => {
     jest.useRealTimers();
   });
 
-  it("seeds kline candles, rebuilds a real footprint from trades and applies each live print once", async () => {
+  it("draws kline history at once, then upgrades the covered candles to real footprints", async () => {
     const rows = aggRows();
-    mockFetch((url) => {
+    let releaseTrades: () => void = () => {};
+    const tradesGate = new Promise<void>((resolve) => (releaseTrades = resolve));
+    global.fetch = jest.fn(async (input: string) => {
+      const url = new URL(input, "http://localhost");
       const path = url.searchParams.get("path");
-      if (path === "fapi/v1/klines") return klineRows();
-      if (path === "fapi/v1/aggTrades") return url.searchParams.get("fromId") ? [] : rows;
-      return [];
-    });
+      let body: unknown = [];
+      if (path === "fapi/v1/klines") body = klineRows();
+      if (path === "fapi/v1/aggTrades") {
+        await tradesGate; // trades arrive well after the klines
+        body = url.searchParams.get("fromId") ? [] : rows;
+      }
+      return { ok: true, status: 200, headers: new Headers({ "x-mbx-used-weight-1m": "40" }), json: async () => body } as Response;
+    }) as unknown as typeof fetch;
     const store = createTerminalStore();
     const manager = new MarketDataManager(store);
     manager.subscribe("binance-futures", "BTCUSDT", "perpetual", "1m", 10, 3, ["binance-futures"]);
 
-    // Live prints arrive while history loads; the first two repeat backfill ids.
-    const lastHistoryId = rows[rows.length - 1].a;
-    created[0].emit("trade", live(lastHistoryId - 1, rows[rows.length - 2].T));
-    created[0].emit("trade", live(lastHistoryId, rows[rows.length - 1].T));
-    created[0].emit("trade", live(lastHistoryId + 1, NOW + 1_000, 100.9));
-    expect(store.getState().candles).toHaveLength(0);
+    // A live print while the klines load is held, then applied once.
+    created[0].emit("trade", live(9_000, NOW + 1_000, 100.9));
+    expect(store.getState().currentCandle).toBeNull();
 
-    await jest.advanceTimersByTimeAsync(1_000);
-    const { candles, currentCandle } = store.getState();
-
-    // Kline history: everything before the backfill, no levels, delta from taker buys.
-    const history = candles.filter((c) => c.historical);
-    expect(history.length).toBe(125); // 14:00 … 16:04
-    expect(history.at(-1)!.openTime).toBe(BACKFILL_FROM - MIN);
-    expect(history[0].delta).toBe(20); // 2 × 60 − 100
-    expect(history.at(-1)!.cumulativeDelta).toBe(125 * 20);
-    expect(history.every((c) => c.levels.size === 0)).toBe(true);
-
-    // Backfilled candles carry real per-price levels and continue the CVD.
-    const rebuilt = candles.filter((c) => !c.historical);
-    expect(rebuilt[0].openTime).toBe(BACKFILL_FROM);
-    expect(rebuilt.length).toBe(15); // 16:05 … 16:19
-    expect(rebuilt.every((c) => c.levels.size > 0 && c.volume === 6)).toBe(true);
-    expect(rebuilt[0].cumulativeDelta).toBe(125 * 20 + rebuilt[0].delta);
-
-    // The live candle holds 3 backfilled prints + the one new live print (2), not the repeats.
+    await jest.advanceTimersByTimeAsync(100);
+    let { candles, currentCandle } = store.getState();
+    // Klines are in before any trade history: 14:00 … 16:19, no levels yet.
+    expect(candles).toHaveLength(140);
+    expect(candles.every((c) => c.historical && c.levels.size === 0)).toBe(true);
+    expect(candles[0].delta).toBe(20); // 2 × 60 − 100
+    expect(candles.at(-1)!.cumulativeDelta).toBe(140 * 20);
     expect(currentCandle!.openTime).toBe(T0 + 20 * MIN);
-    expect(currentCandle!.volume).toBe(3 + 2);
-    expect(currentCandle!.close).toBe(100.9);
+    expect(currentCandle!.volume).toBe(2);
+
+    releaseTrades();
+    await jest.advanceTimersByTimeAsync(1_000);
+    ({ candles, currentCandle } = store.getState());
+    // 16:10 … 16:19 are now real footprints; older ones stay kline candles.
+    const rebuilt = candles.filter((c) => !c.historical);
+    expect(rebuilt.map((c) => c.openTime)).toEqual(Array.from({ length: 10 }, (_, i) => BACKFILL_FROM + i * MIN));
+    expect(rebuilt.every((c) => c.levels.size > 0 && c.volume === 6 && c.complete)).toBe(true);
+    expect(candles).toHaveLength(140);
+    // The CVD chain carries through the swap.
+    const before = candles[candles.indexOf(rebuilt[0]) - 1];
+    expect(rebuilt[0].cumulativeDelta).toBe(before.cumulativeDelta + rebuilt[0].delta);
+    // The live candle is untouched by the backfill.
+    expect(currentCandle!.volume).toBe(2);
     manager.disconnect();
   });
 
@@ -115,7 +120,7 @@ describe("history backfill", () => {
     const manager = new MarketDataManager(store);
     manager.subscribe("binance-futures", "BTCUSDT", "perpetual", "1m", 10, 3, ["binance-futures"]);
     created[0].emit("trade", live(1, NOW));
-    await jest.advanceTimersByTimeAsync(29_000);
+    await jest.advanceTimersByTimeAsync(7_000);
     expect(store.getState().currentCandle).toBeNull();
     await jest.advanceTimersByTimeAsync(1_500);
     expect(store.getState().currentCandle?.volume).toBe(2);

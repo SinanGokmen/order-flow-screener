@@ -61,8 +61,8 @@ const MAX_GAP_FILL_BARS = 120;
 const FLUSH_INTERVAL_MS = 50;
 /** Candles of kline history per pane. */
 const HISTORY_CANDLES = 300;
-/** Give up on history (and go live without it) after this long. */
-const HISTORY_TIMEOUT_MS = 30_000;
+/** Give up on kline history (and go live without it) after this long. */
+const HISTORY_TIMEOUT_MS = 8_000;
 /** Live prints held while history loads (BTC peaks well under this in 30 s). */
 const MAX_LIVE_BUFFER = 400_000;
 const OI_SAMPLE_MS = 1000;
@@ -136,6 +136,7 @@ export class MarketDataManager {
   private historyPending = false;
   private liveBuffer: NormalizedTrade[] = [];
   private historyTimer: ReturnType<typeof setTimeout> | null = null;
+  private liveStartCandle = Infinity;
   private lastLatencyCopy = 0;
 
   private paused = false;
@@ -317,10 +318,12 @@ export class MarketDataManager {
   }
 
   // ─── History ───────────────────────────────────────────────────
-  // Binance klines give every candle before the first live print its OHLC,
-  // volume, delta and CVD; aggregate trades for the last minutes are replayed
-  // through processTrade so those candles get a real footprint. Live prints
-  // arriving meanwhile are buffered, then applied without double counting.
+  // 1. Klines (one request, ~1 s): every candle before the first live print
+  //    gets OHLC, volume, delta and CVD. Live prints wait in a buffer only
+  //    until then, so candles stay in order.
+  // 2. In the background, aggregate trades for the last minutes are paged in
+  //    and every candle they fully cover is upgraded in place from a kline
+  //    candle to a real footprint (same delta: both count taker buys).
 
   private startHistory(): void {
     const venue = historyVenue(this.currentMarketType);
@@ -328,50 +331,44 @@ export class MarketDataManager {
     const gen = ++this.historyGen;
     this.historyPending = true;
     this.liveBuffer = [];
-    this.historyTimer = setTimeout(() => this.finishHistory(gen, null, null), HISTORY_TIMEOUT_MS);
+    this.historyTimer = setTimeout(() => this.finishKlines(gen, null), HISTORY_TIMEOUT_MS);
     void this.loadHistory(gen);
   }
 
   private async loadHistory(gen: number): Promise<void> {
     const symbol = this.currentSymbol;
     const marketType = this.currentMarketType;
+    try {
+      const klines = await fetchKlines(symbol, marketType, this.currentTimeframe, HISTORY_CANDLES);
+      this.finishKlines(gen, klines);
+    } catch {
+      this.finishKlines(gen, null);
+    }
+    if (gen !== this.historyGen) return;
     const now = Date.now();
     // A shared start (on a 5-minute boundary) lets every pane reuse one fetch.
     const tradeStart = getCandleOpenTime(now - BACKFILL_MINUTES * 60_000, "5m");
-    const [klines, trades] = await Promise.allSettled([
-      fetchKlines(symbol, marketType, this.currentTimeframe, HISTORY_CANDLES),
-      sharedAggTrades(symbol, marketType, tradeStart, now),
-    ]);
-    this.finishHistory(gen, klines.status === "fulfilled" ? klines.value : null, trades.status === "fulfilled" ? trades.value : null);
+    try {
+      const history = await sharedAggTrades(symbol, marketType, tradeStart, now);
+      this.upgradeWithTrades(gen, history, now);
+    } catch {
+      /* footprint backfill is a bonus; klines are already in place */
+    }
   }
 
-  private finishHistory(gen: number, klines: HistoryKline[] | null, history: TradeHistory | null): void {
+  private finishKlines(gen: number, klines: HistoryKline[] | null): void {
     if (gen !== this.historyGen || !this.historyPending) return;
     if (this.historyTimer) clearTimeout(this.historyTimer);
     this.historyTimer = null;
     this.historyPending = false;
     const tf = this.currentTimeframe;
-    const tfMs = TIMEFRAME_MS[tf];
     const buffered = this.liveBuffer;
     this.liveBuffer = [];
 
     // The candle the live stream starts in (partial: it opened before we did).
     const liveCandle = getCandleOpenTime(buffered[0]?.timestamp ?? Date.now(), tf);
-    // Footprint from trades only for whole candles: start at this pane's
-    // first candle boundary inside the backfill. A gap-free backfill only.
-    let trades: NormalizedTrade[] = [];
-    let footprintFrom = liveCandle;
-    if (history?.complete && history.trades.length) {
-      const first = history.trades[0].timestamp;
-      const boundary = getCandleOpenTime(first, tf) === first ? first : getCandleOpenTime(first, tf) + tfMs;
-      // boundary === liveCandle: the backfill completes the live candle itself.
-      if (boundary <= liveCandle) {
-        footprintFrom = boundary;
-        trades = history.trades.filter((t) => t.timestamp >= boundary);
-      }
-    }
-
-    const seeded = (klines ?? []).filter((k) => k.openTime < footprintFrom && k.volume > 0).map((k) => klineCandle(k, tfMs));
+    this.liveStartCandle = liveCandle;
+    const seeded = (klines ?? []).filter((k) => k.openTime < liveCandle && k.volume > 0).map((k) => klineCandle(k, TIMEFRAME_MS[tf]));
     let cvd = 0;
     for (const candle of seeded) {
       cvd += candle.delta;
@@ -382,19 +379,31 @@ export class MarketDataManager {
       this.previousCandleRef = seeded[seeded.length - 1];
       this.store.getState().seedCandles(seeded);
     }
-
-    const historyVenueId = historyVenue(this.currentMarketType);
-    let lastId = -1;
-    for (const trade of trades) {
-      this.processTrade(trade, true);
-      lastId = trade.sequence ?? lastId;
-    }
-    // Prints both in the backfill and in the live buffer are applied once.
-    for (const trade of buffered) {
-      if (trade.venue === historyVenueId && lastId >= 0 && trade.sequence !== undefined && trade.sequence <= lastId) continue;
-      this.processTrade(trade, false);
-    }
+    for (const trade of buffered) this.processTrade(trade, false);
     this.scheduleFlush();
+  }
+
+  /** Replace kline candles fully covered by the backfilled trades with real footprints. */
+  private upgradeWithTrades(gen: number, history: TradeHistory, fetchedUntil: number): void {
+    if (gen !== this.historyGen || !history.trades.length) return;
+    const tf = this.currentTimeframe;
+    const tfMs = TIMEFRAME_MS[tf];
+    const trades = history.trades;
+    const tick = this.tickResolved ? this.currentTickSize : resolveTickSize(trades[0].price, this.currentMarketType);
+    // Covered span: from the first whole candle after the first trade to the
+    // end of the fetch (or the last trade, if paging stopped early).
+    const first = trades[0].timestamp;
+    const from = getCandleOpenTime(first, tf) === first ? first : getCandleOpenTime(first, tf) + tfMs;
+    const coveredUntil = history.complete ? fetchedUntil : trades[trades.length - 1].timestamp;
+    const built = new Map<number, FootprintCandle>();
+    for (const trade of trades) {
+      const open = getCandleOpenTime(trade.timestamp, tf);
+      if (open < from || open + tfMs > coveredUntil || open >= this.liveStartCandle) continue;
+      let candle = built.get(open);
+      if (!candle) built.set(open, (candle = createEmptyCandle(open, tf)));
+      applyTradeToCandle(candle, trade, tick, this.currentImbalanceThreshold);
+    }
+    if (built.size) this.store.getState().upgradeCandles([...built.values()]);
   }
 
   /** Executed prints for export, newest first. */

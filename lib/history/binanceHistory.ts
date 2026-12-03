@@ -30,12 +30,12 @@ export interface HistoryKline {
 }
 
 /** Minutes of real footprint rebuilt from aggregate trades. */
-export const BACKFILL_MINUTES = 15;
+export const BACKFILL_MINUTES = 10;
 /** At most this many pages (1000 trades each) per backfill. */
-export const MAX_TRADE_PAGES = 60;
+export const MAX_TRADE_PAGES = 50;
 /** Stop paging once Binance reports this much of the 2400/min weight used. */
 const WEIGHT_CEILING = 1500;
-const PAGE_DELAY_MS = 120;
+const PAGE_DELAY_MS = 60;
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
