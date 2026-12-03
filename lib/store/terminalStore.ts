@@ -99,6 +99,8 @@ export interface TerminalActions {
   setValueAreaPct: (pct: number) => void;
 
   finalizeCandle: (candle: FootprintCandle) => void;
+  /** Put loaded history in front of whatever candles the session has. */
+  seedCandles: (candles: FootprintCandle[]) => void;
   /** Replace the last finalized candle (a late print from a slower venue amended it). */
   amendLastCandle: (candle: FootprintCandle) => void;
   updateConnection: (conn: VenueConnection) => void;
@@ -150,8 +152,9 @@ export const MAX_MICRO_EVENTS = 500;
 
 const INITIAL_SETTINGS: TerminalSettings = {
   symbol: "BTCUSDT",
-  venue: "bybit-futures",
-  selectedVenues: ["bybit-futures"],
+  // Binance: the deepest perp book, and the venue history is loaded from.
+  venue: "binance-futures",
+  selectedVenues: ["binance-futures"],
   marketType: "perpetual",
   timeframe: "5m",
   tickSize: 10,
@@ -243,8 +246,8 @@ export const createTerminalStore = () => {
             : marketType === "forex"
               ? "finnhub-forex"
               : marketType === "perpetual"
-                ? "bybit-futures"
-                : "bybit-spot";
+                ? "binance-futures"
+                : "binance-spot";
           return {
             marketType,
             venue: newVenue as VenueSelection,
@@ -269,6 +272,13 @@ export const createTerminalStore = () => {
           candles: [...s.candles, { ...candle, complete: true }].slice(-MAX_CANDLES),
           currentCandle: null,
         })),
+
+      seedCandles: (history) =>
+        set((s) => {
+          const first = s.candles[0]?.openTime ?? s.currentCandle?.openTime ?? Infinity;
+          const older = history.filter((c) => c.openTime < first);
+          return { candles: [...older, ...s.candles].slice(-MAX_CANDLES) };
+        }),
 
       amendLastCandle: (candle) =>
         set((s) => {

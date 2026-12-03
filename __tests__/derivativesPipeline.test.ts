@@ -30,7 +30,7 @@ describe("derivatives pipeline", () => {
 
   it("delivers liquidations, merged derivatives and sampled open interest to the store", () => {
     const store = createTerminalStore();
-    const manager = new MarketDataManager(store);
+    const manager = new MarketDataManager(store, { history: false });
     const venues: Venue[] = ["bybit-futures", "binance-futures"];
     manager.subscribe("all-perps", "BTCUSDT", "perpetual", "5m", 10, 3, venues);
 
@@ -69,7 +69,7 @@ describe("derivatives pipeline", () => {
 
   it("drops replayed (stale) and duplicate liquidations", () => {
     const store = createTerminalStore();
-    const manager = new MarketDataManager(store);
+    const manager = new MarketDataManager(store, { history: false });
     manager.subscribe("okx-futures", "BTCUSDT", "perpetual", "5m", 10, 3, ["okx-futures"]);
     const okx = fakes.get("okx-futures")!;
     const now = Date.now();
@@ -84,7 +84,7 @@ describe("derivatives pipeline", () => {
 
   it("samples depth each second, tracks venues and reports absorption to the store", () => {
     const store = createTerminalStore();
-    const manager = new MarketDataManager(store);
+    const manager = new MarketDataManager(store, { history: false });
     manager.subscribe("all-perps", "BTCUSDT", "perpetual", "1m", 10, 3, ["bybit-futures", "okx-futures"]);
     const bybit = fakes.get("bybit-futures")!;
     const okx = fakes.get("okx-futures")!;
@@ -118,7 +118,7 @@ describe("derivatives pipeline", () => {
 
   it("does not sample open interest for spot markets", () => {
     const store = createTerminalStore();
-    const manager = new MarketDataManager(store);
+    const manager = new MarketDataManager(store, { history: false });
     manager.subscribe("binance-spot", "BTCUSDT", "spot", "5m", 10, 3, ["binance-spot"]);
     fakes.get("binance-spot")!.emit("trade", { ...trade("binance-spot", 50_000, Date.now()), marketType: "spot" });
     jest.advanceTimersByTime(20_000);
