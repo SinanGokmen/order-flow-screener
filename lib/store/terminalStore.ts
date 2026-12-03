@@ -27,6 +27,7 @@ import type {
   BigTrade,
 } from "@/lib/types/market";
 import type { MicroEvent } from "@/lib/engine/microstructure";
+import type { ConfirmationMark } from "@/lib/engine/confluence";
 import type { VenueBucket } from "@/lib/engine/venues";
 import type { RecordingStatus, ReplayStatus } from "@/lib/recording/types";
 import { RingBuffer } from "@/lib/session/RingBuffer";
@@ -74,6 +75,7 @@ export interface MarketDataState {
   marketClock: number; // wall time when live, virtual time during replay
   depthVersion: number; // bumps when the manager's depth history gains a snapshot
   microEvents: MicroEvent[]; // absorption / iceberg detections, oldest first
+  confirmations: ConfirmationMark[]; // confluence confirmations, oldest first
   venueBuckets: Partial<Record<Venue, VenueBucket[]>>; // per-venue 250 ms buckets
   crosshairTime: number | null;
   crosshairPrice: number | null;
@@ -99,6 +101,7 @@ export interface TerminalActions {
   updateConnection: (conn: VenueConnection) => void;
   applyMarketDataBatch: (batch: MarketDataBatch) => void;
   setCrosshair: (time: number | null, price: number | null) => void;
+  addConfirmation: (mark: ConfirmationMark) => void;
   resetMarketData: () => void;
 }
 
@@ -174,6 +177,7 @@ const INITIAL_MARKET: MarketDataState = {
   marketClock: 0,
   depthVersion: 0,
   microEvents: [],
+  confirmations: [],
   venueBuckets: {},
   crosshairTime: null,
   crosshairPrice: null,
@@ -313,6 +317,8 @@ export const createTerminalStore = () => {
         }),
 
       setCrosshair: (crosshairTime, crosshairPrice) => set({ crosshairTime, crosshairPrice }),
+
+      addConfirmation: (mark) => set((s) => ({ confirmations: [...s.confirmations, mark].slice(-200) })),
 
       resetMarketData: () => {
         recentTradeBuffer.clear();

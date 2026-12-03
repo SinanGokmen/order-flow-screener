@@ -7,6 +7,7 @@
 
 import type { FlowBar, NormalizedLiquidation, NormalizedTrade } from "@/lib/types/market";
 import type { MicroEvent } from "@/lib/engine/microstructure";
+import { DEFAULT_CONFLUENCE, type ConfluenceSettings } from "@/lib/engine/confluence";
 
 export type AlertRuleId =
   | "vwapCross"
@@ -17,7 +18,8 @@ export type AlertRuleId =
   | "cvdDivergence"
   | "liquidation"
   | "absorption"
-  | "iceberg";
+  | "iceberg"
+  | "confirmation";
 
 export interface AlertSettings {
   rules: Record<AlertRuleId, boolean>;
@@ -27,6 +29,8 @@ export interface AlertSettings {
   cooldownSec: number; // per rule (and per level for crosses)
   sound: boolean;
   notifications: boolean;
+  /** Scored multi-signal confirmation on candle close. */
+  confluence: ConfluenceSettings;
 }
 
 export const DEFAULT_ALERT_SETTINGS: AlertSettings = {
@@ -40,6 +44,8 @@ export const DEFAULT_ALERT_SETTINGS: AlertSettings = {
     liquidation: false,
     absorption: false,
     iceberg: false,
+    // The one rule that is on by default: it only speaks when several signals agree.
+    confirmation: true,
   },
   volumeZThreshold: 3,
   blockPrintRatio: 20,
@@ -47,6 +53,7 @@ export const DEFAULT_ALERT_SETTINGS: AlertSettings = {
   cooldownSec: 30,
   sound: true,
   notifications: false,
+  confluence: DEFAULT_CONFLUENCE,
 };
 
 export type AlertTone = "buy" | "sell" | "warn" | "neutral";
@@ -76,6 +83,7 @@ export const ALERT_RULE_LABEL: Record<AlertRuleId, string> = {
   liquidation: "Liquidation",
   absorption: "Absorption",
   iceberg: "Iceberg",
+  confirmation: "Confirmation",
 };
 
 export interface StackedRun {

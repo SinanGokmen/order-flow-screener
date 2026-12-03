@@ -26,7 +26,7 @@ export interface OrderFlowConfig {
   absorptionPriceThreshold: number; // max price movement to flag absorption
 }
 
-const TIMEFRAME_MS: Record<Timeframe, number> = {
+export const TIMEFRAME_MS: Record<Timeframe, number> = {
   "1m": 60_000,
   "5m": 300_000,
   "15m": 900_000,

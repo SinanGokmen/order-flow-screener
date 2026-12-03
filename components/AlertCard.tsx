@@ -16,6 +16,7 @@ const RULE_ICON: Record<AlertRuleId, () => React.ReactElement> = {
   liquidation: Icon.Flame,
   absorption: Icon.Shield,
   iceberg: Icon.Snowflake,
+  confirmation: Icon.Confirm,
 };
 
 // One alert: rule glyph, a meta line (rule · symbol · time), the headline

@@ -3,6 +3,7 @@
 import React, { useLayoutEffect } from "react";
 import { MarketSessionProvider, useMarketSession, useSessionStore } from "@/lib/session/SessionContext";
 import { useMarketData } from "@/hooks/useMarketData";
+import { useConfluenceAlerts } from "@/hooks/useConfluenceAlerts";
 import { useUIStore, MULTI_LAYOUTS, type MultiLayout } from "@/lib/store/uiStore";
 import FootprintChart from "@/components/FootprintChart";
 import { Segmented } from "@/components/ui/Primitives";
@@ -111,5 +112,6 @@ function PaneContent({ index, timeframe, settings, onTimeframe }: { index: numbe
 
 function PaneFeed() {
   useMarketData();
+  useConfluenceAlerts();
   return null;
 }

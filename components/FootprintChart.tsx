@@ -136,6 +136,7 @@ export default function FootprintChart() {
   const bigTrades = useSessionStore((s) => s.bigTrades);
   const selectedVenues = useSessionStore((s) => s.selectedVenues);
   const microEvents = useSessionStore((s) => s.microEvents);
+  const confirmations = useSessionStore((s) => s.confirmations);
   const depthVersion = useSessionStore((s) => s.depthVersion);
   const marketSession = useMarketSession();
   const prior = usePriorSessions();
@@ -517,6 +518,33 @@ export default function FootprintChart() {
         microRef.current = hits;
       }
 
+      // ── Confluence confirmations ──
+      // A pill under the low (long) or over the high (short) of each confirmed candle.
+      if (confirmations.length) {
+        ctx.font = monoFont(9, 700);
+        ctx.textAlign = "center";
+        for (const mark of confirmations) {
+          const ci = candleIndexAt(allCandles, mark.openTime);
+          if (ci < 0) continue;
+          const candle = allCandles[ci];
+          const x = colX(ci) + colW / 2;
+          if (x < plotL - colW || x > plotR + colW) continue;
+          const long = mark.dir > 0;
+          const text = `${long ? "▲ LONG" : "▼ SHORT"} ${mark.score}`;
+          const w = ctx.measureText(text).width + 10;
+          const h = 15;
+          const anchor = long ? priceY(candle.low) + rowH + 6 : priceY(candle.high) - 6 - h;
+          const y = Math.min(plotB - h, Math.max(plotT, anchor));
+          ctx.fillStyle = long ? p.buy : p.sell;
+          ctx.beginPath();
+          ctx.roundRect(x - w / 2, y, w, h, 4);
+          ctx.fill();
+          ctx.fillStyle = p.light ? "#ffffff" : p.bgBase;
+          ctx.fillText(text, x, y + h / 2 + 0.5);
+        }
+        ctx.font = monoFont(fontSize);
+      }
+
       // ── Last price line ──
       const lastY = priceY(lastPrice) + rowH / 2;
       const up = lastPrice >= (allCandles[allCandles.length - 1].open || lastPrice);
@@ -717,7 +745,7 @@ export default function FootprintChart() {
       ctx.textAlign = "center";
       ctx.fillText(`TICK ${formatPriceValue(tick, priceDecimals(tick))}`, plotR + AXIS_W / 2, HEADER_H / 2 + 1);
     },
-    [allCandles, tickSize, volumeProfile, session, ticker, mode, showProfile, showHeatmap, ind, decimals, liquidations, bigTrades, marketType, microEvents, showLiquidity, depthVersion, liquidity, marketSession, prior, selectedVenues]
+    [allCandles, tickSize, volumeProfile, session, ticker, mode, showProfile, showHeatmap, ind, decimals, liquidations, bigTrades, marketType, microEvents, confirmations, showLiquidity, depthVersion, liquidity, marketSession, prior, selectedVenues]
   );
 
   const { containerRef, canvasRef, redraw } = useCanvas(draw);

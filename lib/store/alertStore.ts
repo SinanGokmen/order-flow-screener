@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
 import { DEFAULT_ALERT_SETTINGS, type AlertEvent, type AlertSettings } from "@/lib/engine/alerts";
+import { DEFAULT_CONFLUENCE } from "@/lib/engine/confluence";
 
 // Alert rules and delivery preferences persist per browser, like the
 // indicator settings. The alert log is kept for this page view only.
@@ -68,6 +69,12 @@ export const useAlertStore = create<AlertStore>()(
             ...DEFAULT_ALERT_SETTINGS,
             ...(saved ?? {}),
             rules: { ...DEFAULT_ALERT_SETTINGS.rules, ...(saved?.rules ?? {}) },
+            confluence: {
+              ...DEFAULT_CONFLUENCE,
+              ...(saved?.confluence ?? {}),
+              enabled: { ...DEFAULT_CONFLUENCE.enabled, ...(saved?.confluence?.enabled ?? {}) },
+              weights: { ...DEFAULT_CONFLUENCE.weights, ...(saved?.confluence?.weights ?? {}) },
+            },
           },
         };
       },

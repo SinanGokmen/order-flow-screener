@@ -4,12 +4,13 @@ import React, { useEffect, useState } from "react";
 import { useAlertStore } from "@/lib/store/alertStore";
 import { notificationState, requestNotifications, unlockAudio, type NotificationState } from "@/lib/alerts/delivery";
 import type { AlertRuleId } from "@/lib/engine/alerts";
+import { CONFLUENCE_HELP, CONFLUENCE_LABEL, CONFLUENCE_SIGNALS, type ConfluenceSettings, type ConfluenceSignal } from "@/lib/engine/confluence";
 import { AlertCard } from "@/components/AlertCard";
 import { Icon } from "@/components/ui/Icons";
 import { Menu, MenuCheckbox, MenuSection, Segmented } from "@/components/ui/Primitives";
 import { useSessionStore } from "@/lib/session/SessionContext";
 
-const RULES: { id: AlertRuleId; label: string; hint: string; perpOnly?: boolean }[] = [
+const RULES: { id: Exclude<AlertRuleId, "confirmation">; label: string; hint: string; perpOnly?: boolean }[] = [
   { id: "vwapCross", label: "VWAP cross", hint: "Price crosses the session VWAP" },
   { id: "valueAreaCross", label: "Value area edge", hint: "Price crosses VAH or VAL" },
   { id: "volumeZ", label: "Volume spike", hint: "5-second volume z-score above threshold" },
@@ -72,8 +73,42 @@ function AlertsMenuBody() {
     if (on && settings.sound) unlockAudio();
   };
 
+  const cfg = settings.confluence;
+  const setConfluence = (patch: Partial<ConfluenceSettings>) => setSetting("confluence", { ...cfg, ...patch });
+  const toggleSignal = (signal: ConfluenceSignal, on: boolean) => setConfluence({ enabled: { ...cfg.enabled, [signal]: on } });
+  const setWeight = (signal: ConfluenceSignal, weight: number) => setConfluence({ weights: { ...cfg.weights, [signal]: weight } });
+
   return (
     <div className="alerts-menu">
+      <MenuSection title="Confirmation">
+        <MenuCheckbox
+          checked={settings.rules.confirmation}
+          onChange={(v) => toggleRule("confirmation", v)}
+          label="Scored confirmation on candle close"
+          hint="Fires when the signals below agree; drawn on the chart as ▲ LONG / ▼ SHORT. In Multi TF each pane confirms on its own interval."
+        />
+        {settings.rules.confirmation && (
+          <>
+            <Row label="Minimum score">
+              <Segmented size="xs" value={cfg.minScore} onChange={(v) => setConfluence({ minScore: v })} options={[3, 4, 5, 6, 7].map((n) => ({ value: n, label: String(n) }))} ariaLabel="Minimum confirmation score" />
+            </Row>
+            <Row label="Same side again after">
+              <Segmented size="xs" value={cfg.cooldownCandles} onChange={(v) => setConfluence({ cooldownCandles: v })} options={[1, 3, 5, 10].map((n) => ({ value: n, label: `${n} bar${n > 1 ? "s" : ""}` }))} ariaLabel="Candles between confirmations on the same side" />
+            </Row>
+            {CONFLUENCE_SIGNALS.filter((signal) => signal !== "liquidations" || marketType === "perpetual").map((signal) => (
+              <React.Fragment key={signal}>
+                <MenuCheckbox checked={cfg.enabled[signal]} onChange={(v) => toggleSignal(signal, v)} label={CONFLUENCE_LABEL[signal]} hint={CONFLUENCE_HELP[signal]} />
+                {cfg.enabled[signal] && (
+                  <Row label="Weight">
+                    <Segmented size="xs" value={cfg.weights[signal]} onChange={(v) => setWeight(signal, v)} options={[1, 2, 3].map((n) => ({ value: n, label: `+${n}` }))} ariaLabel={`${CONFLUENCE_LABEL[signal]} weight`} />
+                  </Row>
+                )}
+              </React.Fragment>
+            ))}
+          </>
+        )}
+      </MenuSection>
+
       <MenuSection title="Rules">
         {RULES.filter((r) => !r.perpOnly || marketType === "perpetual").map((rule) => (
           <React.Fragment key={rule.id}>

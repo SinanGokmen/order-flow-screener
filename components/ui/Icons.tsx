@@ -2,6 +2,7 @@
 
 import {
   Activity,
+  BadgeCheck,
   AudioWaveform,
   ChartArea,
   ChartCandlestick,
@@ -63,6 +64,7 @@ export const Icon = {
   ArrowUp: () => <ArrowUpRight {...base} size={14} />,
   ArrowDown: () => <ArrowDownRight {...base} size={14} />,
   Crosshair: () => <Crosshair {...base} size={14} />,
+  Confirm: () => <BadgeCheck {...base} size={14} />,
   Rows: () => <Rows3 {...base} size={14} />,
   Zap: () => <Zap {...base} size={14} />,
   Box: () => <Box {...base} size={14} />,
