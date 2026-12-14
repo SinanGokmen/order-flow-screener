@@ -1,4 +1,31 @@
-# Order Flow Tracker
+# Order Flow Tracker (CandleBee fork)
+
+> **This is a fork.** The original project is
+> [order-flow-screener](https://github.com/zadescoxp/order-flow-screener) by
+> **zadescoxp**, released under the Apache License 2.0. The original
+> [LICENSE](LICENSE) is kept unchanged, and the rest of this README is the
+> upstream documentation. This fork is maintained by
+> [CandleBee](https://sinangokmen.github.io/candlebee/tools.html).
+>
+> **Live demo:** _coming soon_
+>
+> **Changes in this fork** (Apache-2.0 §4(b)):
+>
+> - Binance REST relay (`/api/binance`, allowlisted endpoints) and a full-depth
+>   Binance order book synced from the diff-depth stream
+> - Per-venue latency readout (p50 / p99) and feeds that keep running in
+>   background tabs
+> - WTI and Brent crude oil perpetuals
+> - Multi TF view: one instrument on up to four intervals at once
+> - Scored confirmations on candle close, with alerts
+> - Diagonal (bid × ask one tick up) imbalance on the footprint
+> - Candle history at open (1000 candles), the last minutes rebuilt as a real
+>   footprint from aggTrades, and scroll-back loading of older candles
+> - Upstream analytics tag removed
+> - `vercel.json` pins serverless functions to Frankfurt (`fra1`), because
+>   Binance refuses requests from US IP addresses
+>
+> Educational content, not financial advice.
 
 **v2.7**: **Spot vs Perp CVD** and a **liquidation heatmap**. The Cumulative
 Delta panel has a Market / Spot/Perp switch that draws spot and perp delta in
