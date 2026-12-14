@@ -28,7 +28,7 @@ import {
   resolveTickSize,
 } from "@/lib/engine/analytics";
 import { aggregateDerivatives, mergeDerivatives } from "@/lib/engine/derivatives";
-import type { MarketDataBatch, TerminalStore } from "@/lib/store/terminalStore";
+import { MAX_CANDLES, type MarketDataBatch, type TerminalStore } from "@/lib/store/terminalStore";
 import type { StoreApi } from "zustand";
 import type {
   Venue,
@@ -59,8 +59,8 @@ import { SurfaceEngine } from "@/lib/engine/surfaces";
 const FLOW_BAR_MS = 1000;
 const MAX_GAP_FILL_BARS = 120;
 const FLUSH_INTERVAL_MS = 50;
-/** Candles of kline history per pane. */
-const HISTORY_CANDLES = 300;
+/** Candles of kline history per pane at open, and per scroll-back page. */
+const HISTORY_CANDLES = 1000;
 /** Give up on kline history (and go live without it) after this long. */
 const HISTORY_TIMEOUT_MS = 8_000;
 /** Live prints held while history loads (BTC peaks well under this in 30 s). */
@@ -137,6 +137,8 @@ export class MarketDataManager {
   private liveBuffer: NormalizedTrade[] = [];
   private historyTimer: ReturnType<typeof setTimeout> | null = null;
   private liveStartCandle = Infinity;
+  private olderInFlight = false;
+  private olderExhausted = false;
   private lastLatencyCopy = 0;
 
   private paused = false;
@@ -383,6 +385,46 @@ export class MarketDataManager {
     this.scheduleFlush();
   }
 
+  /**
+   * Prepend another page of kline history (scroll-back). Safe to call often:
+   * one request at a time, and it stops at the listing date or the cap.
+   */
+  loadOlder(): void {
+    if (!this.historyEnabled || this.replaying || this.olderInFlight || this.olderExhausted || this.historyPending) return;
+    if (!this.currentSelectedVenues.includes(historyVenue(this.currentMarketType)) || typeof fetch === "undefined") return;
+    const candles = this.store.getState().candles;
+    const first = candles[0];
+    if (!first || candles.length >= MAX_CANDLES) {
+      this.olderExhausted = candles.length >= MAX_CANDLES;
+      return;
+    }
+    const gen = this.historyGen;
+    const tf = this.currentTimeframe;
+    this.olderInFlight = true;
+    fetchKlines(this.currentSymbol, this.currentMarketType, tf, HISTORY_CANDLES, first.openTime - 1)
+      .then((klines) => {
+        if (gen !== this.historyGen) return;
+        const page = klines.filter((k) => k.openTime < first.openTime && k.volume > 0).map((k) => klineCandle(k, TIMEFRAME_MS[tf]));
+        if (!page.length) {
+          this.olderExhausted = true;
+          return;
+        }
+        // Continue the CVD chain backwards from the current first candle.
+        let cvd = first.cumulativeDelta - first.delta;
+        for (let i = page.length - 1; i >= 0; i--) {
+          page[i].cumulativeDelta = cvd;
+          cvd -= page[i].delta;
+        }
+        this.store.getState().seedCandles(page);
+      })
+      .catch(() => {
+        /* transient: the next scroll retries */
+      })
+      .finally(() => {
+        if (gen === this.historyGen) this.olderInFlight = false;
+      });
+  }
+
   /** Replace kline candles fully covered by the backfilled trades with real footprints. */
   private upgradeWithTrades(gen: number, history: TradeHistory, fetchedUntil: number): void {
     if (gen !== this.historyGen || !history.trades.length) return;
@@ -538,6 +580,8 @@ export class MarketDataManager {
     this.latency.reset();
     this.historyGen++;
     this.historyPending = false;
+    this.olderInFlight = false;
+    this.olderExhausted = false;
     this.liveBuffer = [];
     if (this.historyTimer) clearTimeout(this.historyTimer);
     this.historyTimer = null;

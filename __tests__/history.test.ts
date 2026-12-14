@@ -114,6 +114,47 @@ describe("history backfill", () => {
     manager.disconnect();
   });
 
+  it("prepends older pages on scroll-back and keeps the CVD chain", async () => {
+    const pages: string[] = [];
+    global.fetch = jest.fn(async (input: string) => {
+      const url = new URL(input, "http://localhost");
+      const path = url.searchParams.get("path");
+      let body: unknown = [];
+      if (path === "fapi/v1/klines") {
+        const end = Number(url.searchParams.get("endTime") ?? NOW);
+        pages.push(url.searchParams.get("endTime") ?? "now");
+        // Listing starts at 12:00: nothing older than that exists.
+        body = klineRows().map((r) => [Number(r[0]) - (NOW - end > 60_000 ? 140 * MIN : 0), ...r.slice(1)]).filter((r) => Number(r[0]) <= end && Number(r[0]) >= T0 - 240 * MIN);
+      }
+      return { ok: true, status: 200, headers: new Headers(), json: async () => body } as Response;
+    }) as unknown as typeof fetch;
+    const store = createTerminalStore();
+    const manager = new MarketDataManager(store);
+    manager.subscribe("binance-futures", "BTCUSDT", "perpetual", "1m", 10, 3, ["binance-futures"]);
+    await jest.advanceTimersByTimeAsync(100);
+    const first = store.getState().candles[0];
+    expect(first.openTime).toBe(T0 - 120 * MIN);
+
+    manager.loadOlder();
+    manager.loadOlder(); // one request at a time
+    await jest.advanceTimersByTimeAsync(100);
+    const { candles } = store.getState();
+    expect(pages).toEqual(["now", String(T0 - 120 * MIN - 1)]);
+    expect(candles[0].openTime).toBe(T0 - 240 * MIN);
+    // Continuous: each candle's CVD is the previous one's plus its delta.
+    for (let i = 1; i < candles.length; i++) expect(candles[i].cumulativeDelta).toBeCloseTo(candles[i - 1].cumulativeDelta + candles[i].delta, 6);
+    const count = candles.length;
+
+    // Nothing before the listing: further scrolls stop asking.
+    manager.loadOlder();
+    await jest.advanceTimersByTimeAsync(100);
+    manager.loadOlder();
+    await jest.advanceTimersByTimeAsync(100);
+    expect(pages).toHaveLength(3);
+    expect(store.getState().candles).toHaveLength(count);
+    manager.disconnect();
+  });
+
   it("goes live with the buffered prints when Binance does not answer", async () => {
     mockFetch(() => "hang");
     const store = createTerminalStore();

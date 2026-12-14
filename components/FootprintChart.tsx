@@ -11,6 +11,7 @@ import { showTooltip, hideTooltip } from "./GlobalTooltip";
 import IndicatorsMenu from "./IndicatorsMenu";
 import { ARRIVAL_SLACK_MS } from "@/lib/engine/derivatives";
 import { levelImbalance, stackedRuns } from "@/lib/engine/imbalance";
+import { roundToTick } from "@/lib/engine/orderFlowEngine";
 import { DEPTH_CAPACITY } from "@/lib/engine/depthHistory";
 import { LiquidityHeatmapRenderer } from "@/lib/render/liquidityHeatmap";
 import { drawVenueBadge, onVenueLogosReady, preloadVenueLogos, selectBadged } from "@/lib/render/venueBadges";
@@ -90,7 +91,9 @@ type DragState =
 type Zone = "pan" | "price" | "time";
 
 const ROW_H = { min: 3, max: 48, initial: 18 };
-const COL_W = { min: 32, max: 260, initial: 112 };
+const COL_W = { min: 6, max: 260, initial: 112 };
+/** Below this column width the chart is an overview: rows fit the visible range. */
+const OVERVIEW_COL_W = 40;
 const AXIS_DRAG_SCALE = 160; // px of drag for an e-fold change in scale
 const clampTo = (value: number, range: { min: number; max: number }) => Math.min(range.max, Math.max(range.min, value));
 
@@ -182,9 +185,16 @@ export default function FootprintChart() {
       let minPrice = Infinity;
       for (const candle of allCandles) {
         const prices = candle.sortedPrices;
-        if (!prices.length) continue;
-        if (prices[prices.length - 1] > maxPrice) maxPrice = prices[prices.length - 1];
-        if (prices[0] < minPrice) minPrice = prices[0];
+        if (prices.length) {
+          if (prices[prices.length - 1] > maxPrice) maxPrice = prices[prices.length - 1];
+          if (prices[0] < minPrice) minPrice = prices[0];
+        } else if (candle.historical && Number.isFinite(candle.high) && Number.isFinite(candle.low)) {
+          // Kline history has no levels: its range still belongs on the ladder.
+          const hi = roundToTick(candle.high, tick);
+          const lo = roundToTick(candle.low, tick);
+          if (hi > maxPrice) maxPrice = hi;
+          if (lo < minPrice) minPrice = lo;
+        }
       }
       if (!Number.isFinite(maxPrice)) return;
       const rows = Math.round((maxPrice - minPrice) / tick) + 1;
@@ -199,8 +209,7 @@ export default function FootprintChart() {
       const pocColor = ind.pocColor ?? p.poc;
       const plotW = plotR - plotL;
       const plotH = plotB - plotT;
-      const { rowH, colW } = view;
-      const totalH = rows * rowH;
+      const { colW } = view;
 
       // ── Scroll state ──
       const contentW = allCandles.length * colW + RIGHT_PAD;
@@ -208,7 +217,32 @@ export default function FootprintChart() {
       if (view.followX) view.scrollX = 0;
       view.scrollX = Math.min(Math.max(0, view.scrollX), maxScrollX);
       const lastPrice = ticker?.price ?? allCandles[allCandles.length - 1].close;
-      if (view.followY) {
+
+      // Overview: columns too narrow for footprint numbers and the price axis
+      // following. Fit the rows to the visible candles' range so hours or days
+      // of history are on screen; zooming back in restores the user's rows.
+      let rowH = view.rowH;
+      let fitted = false;
+      if (colW < OVERVIEW_COL_W && view.followY) {
+        const n = allCandles.length;
+        const firstIdx = Math.max(0, Math.floor((plotL - (plotR - RIGHT_PAD - n * colW + view.scrollX)) / colW));
+        const lastIdx = Math.min(n - 1, Math.ceil((plotR - (plotR - RIGHT_PAD - n * colW + view.scrollX)) / colW));
+        let vMax = -Infinity, vMin = Infinity;
+        for (let i = firstIdx; i <= lastIdx; i++) {
+          const c = allCandles[i];
+          if (!c || !Number.isFinite(c.high) || !Number.isFinite(c.low)) continue;
+          if (c.high > vMax) vMax = c.high;
+          if (c.low < vMin) vMin = c.low;
+        }
+        if (Number.isFinite(vMax) && vMax > vMin) {
+          const span = (vMax - vMin) / tick + 1;
+          rowH = Math.min(view.rowH, (plotH * 0.88) / span);
+          view.scrollY = ((maxPrice - vMax) / tick) * rowH - (plotH - span * rowH) / 2;
+          fitted = true;
+        }
+      }
+      const totalH = rows * rowH;
+      if (view.followY && !fitted) {
         view.scrollY = totalH <= plotH
           ? (totalH - plotH) / 2
           : ((maxPrice - lastPrice) / tick) * rowH + rowH / 2 - plotH / 2;
@@ -279,6 +313,8 @@ export default function FootprintChart() {
 
       // ── Candle columns ──
       const startIndex = Math.max(0, Math.floor((plotL - colX(0)) / colW) - 1);
+      // Near the oldest loaded candle: fetch the page before it.
+      if (startIndex < 20 && (!view.followX || colX(0) > plotL)) marketSession.manager.loadOlder();
       const showText = rowH >= 11 && colW >= 58;
       const fontSize = Math.max(9, Math.min(11, rowH * 0.6));
       ctx.font = monoFont(fontSize);
