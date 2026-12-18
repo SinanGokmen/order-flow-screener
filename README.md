@@ -7,7 +7,7 @@
 > upstream documentation. This fork is maintained by
 > [CandleBee](https://sinangokmen.github.io/candlebee/tools.html).
 >
-> **Live demo:** _coming soon_
+> **Live demo:** [candlebee-screener.vercel.app](https://candlebee-screener.vercel.app)
 >
 > **Changes in this fork** (Apache-2.0 §4(b)):
 >
