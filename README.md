@@ -5,7 +5,7 @@
 > **zadescoxp**, released under the Apache License 2.0. The original
 > [LICENSE](LICENSE) is kept unchanged, and the rest of this README is the
 > upstream documentation. This fork is maintained by
-> [CandleBee](https://sinangokmen.github.io/candlebee/tools.html).
+> [CandleBee](https://candlebee.vercel.app/tools.html).
 >
 > **Live demo:** [candlebee-screener.vercel.app](https://candlebee-screener.vercel.app)
 >
